@@ -1,26 +1,34 @@
-# build
-build/
-buildwhere/
+# Build directories
+/build/
+/build-*/
+/out/
+/dist/
+/bin/
 
-# cmake
+# CMake
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Makefile
 
-# visual studio
+# Visual Studio
+/.vs/
 *.sln
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user
 
-# binaries
+# MSVC / binaries
 *.exe
+*.dll
+*.lib
 *.obj
 *.pdb
-*.lib
-*.dll
+*.ilk
+*.idb
 
-# debug folders
-Debug/
-Release/
-x64/
+# Misc
+.DS_Store
+Thumbs.db
