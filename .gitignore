@@ -1,0 +1,26 @@
+# build
+build/
+buildwhere/
+
+# cmake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+
+# visual studio
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+
+# binaries
+*.exe
+*.obj
+*.pdb
+*.lib
+*.dll
+
+# debug folders
+Debug/
+Release/
+x64/
