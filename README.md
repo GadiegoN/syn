@@ -73,6 +73,13 @@ Configuração de build usando CMake.
 
 ---
 
+# Objetivo da linguagem
+
+syn é uma linguagem experimental voltada para integração nativa com IA e agentes inteligentes.
+O objetivo do projeto é explorar novas formas de interação entre código e modelos de linguagem.
+
+---
+
 # Compilação
 
 Este projeto utiliza **CMake** para gerar o sistema de build.
