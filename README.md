@@ -19,7 +19,9 @@ interpreter
 output
 ```
 
-No estágio atual (Mês 1 — Semana 1), o projeto implementa apenas a **CLI da linguagem** e o carregamento de arquivos `.syn`.
+No estágio atual (Mês 1 — Atualização 2), o projeto implementa a CLI da linguagem,
+leitura de arquivos `.syn` e um **lexer inicial** responsável por transformar
+o código fonte em tokens.
 
 ---
 
@@ -48,9 +50,13 @@ O objetivo desta etapa é estabelecer a infraestrutura necessária para as próx
 ```
 syn/
 ├─ src/
-│  └─ main.cpp
+│  ├─ main.cpp
+│  ├─ lexer.cpp
+│  └─ token.cpp
 │
-├─ include/
+├─ includes/
+│  ├─ lexer.hpp
+│  └─ token.hpp
 │
 ├─ examples/
 │  └─ hello.syn
@@ -115,7 +121,9 @@ build\Debug\syn.exe run examples\hello.syn
 Saída esperada:
 
 ```
-print "Hello world"
+TOKEN PRINT
+TOKEN STRING "Hello world"
+TOKEN EOF
 ```
 
 ---
@@ -128,7 +136,7 @@ print "Hello world"
 print "Hello world"
 ```
 
-Neste estágio da implementação o conteúdo do arquivo apenas é exibido no terminal.
+Neste estágio da implementação o código é processado pelo lexer, que converte o source em uma sequência de tokens.
 
 ---
 
@@ -136,10 +144,10 @@ Neste estágio da implementação o conteúdo do arquivo apenas é exibido no te
 
 Próximas etapas do desenvolvimento da linguagem:
 
-1. **Lexer** — tokenização do código fonte
-2. **Parser** — construção da árvore de sintaxe (AST)
-3. **AST** — representação estrutural do programa
-4. **Interpreter** — execução da árvore de sintaxe
+1. ~~Lexer — tokenização do código fonte~~
+2. Parser — construção da árvore de sintaxe (AST)
+3. AST — representação estrutural do programa
+4. Interpreter — execução da árvore de sintaxe
 
 Ao final dessas etapas o seguinte código deverá funcionar:
 
