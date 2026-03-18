@@ -35,6 +35,16 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({IMPORT, word});
             } else if (word == "ai") {
                 tokens.push_back({AI, word});
+            } else if (word == "agent") {
+                tokens.push_back({AGENT, word});
+            } else if (word == "role") {
+                tokens.push_back({ROLE, word});
+            } else if (word == "memory") {
+                tokens.push_back({MEMORY, word});
+            } else if (word == "true") {
+                tokens.push_back({TRUE_TOKEN, word});
+            } else if (word == "false") {
+                tokens.push_back({FALSE_TOKEN, word});
             } else {
                 tokens.push_back({IDENTIFIER, word});
             }
@@ -89,8 +99,20 @@ std::vector<Token> tokenize(const std::string& source) {
             continue;
         }
 
+        if (current == ':') {
+            tokens.push_back({COLON, ":"});
+            i++;
+            continue;
+        }
+
         if (current == '+') {
             tokens.push_back({PLUS, "+"});
+            i++;
+            continue;
+        }
+
+        if (current == '.') {
+            tokens.push_back({DOT, "."});
             i++;
             continue;
         }

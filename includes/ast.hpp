@@ -56,6 +56,15 @@ struct AIExpr : Expr {
     std::unique_ptr<Expr> prompt;
 };
 
+struct AgentAskExpr : Expr {
+    AgentAskExpr(std::string agentIdentifier, std::unique_ptr<Expr> promptExpression)
+        : agentName(std::move(agentIdentifier)),
+          prompt(std::move(promptExpression)) {}
+
+    std::string agentName;
+    std::unique_ptr<Expr> prompt;
+};
+
 struct Stmt {
     virtual ~Stmt() = default;
 };
@@ -115,6 +124,17 @@ struct ImportStmt : Stmt {
     explicit ImportStmt(std::string moduleIdentifier) : module(std::move(moduleIdentifier)) {}
 
     std::string module;
+};
+
+struct AgentStmt : Stmt {
+    AgentStmt(std::string identifier, std::string agentRole, bool memoryFlag)
+        : name(std::move(identifier)),
+          role(std::move(agentRole)),
+          memoryEnabled(memoryFlag) {}
+
+    std::string name;
+    std::string role;
+    bool memoryEnabled;
 };
 
 #endif

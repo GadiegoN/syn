@@ -14,6 +14,16 @@ std::string tokenTypeToString(TokenType type) {
             return "IMPORT";
         case AI:
             return "AI";
+        case AGENT:
+            return "AGENT";
+        case ROLE:
+            return "ROLE";
+        case MEMORY:
+            return "MEMORY";
+        case TRUE_TOKEN:
+            return "TRUE";
+        case FALSE_TOKEN:
+            return "FALSE";
         case STRING:
             return "STRING";
         case NUMBER:
@@ -22,8 +32,12 @@ std::string tokenTypeToString(TokenType type) {
             return "IDENTIFIER";
         case EQUAL:
             return "EQUAL";
+        case COLON:
+            return "COLON";
         case PLUS:
             return "PLUS";
+        case DOT:
+            return "DOT";
         case LEFT_PAREN:
             return "LEFT_PAREN";
         case RIGHT_PAREN:

@@ -31,8 +31,15 @@ struct Environment {
     explicit Environment(Environment* parentEnvironment = nullptr)
         : parent(parentEnvironment) {}
 
+    struct AgentDefinition {
+        std::string role;
+        bool memoryEnabled = false;
+        std::vector<std::string> history;
+    };
+
     std::unordered_map<std::string, Value> variables;
     std::unordered_map<std::string, const FunctionStmt*> functions;
+    std::unordered_map<std::string, AgentDefinition> agents;
     std::set<std::string> modules;
     Environment* parent;
 
@@ -62,6 +69,34 @@ struct Environment {
         }
 
         throw std::runtime_error("Runtime error: undefined function '" + name + "'.");
+    }
+
+    AgentDefinition getAgent(const std::string& name) const {
+        auto found = agents.find(name);
+
+        if (found != agents.end()) {
+            return found->second;
+        }
+
+        if (parent != nullptr) {
+            return parent->getAgent(name);
+        }
+
+        throw std::runtime_error("Runtime error: undefined agent '" + name + "'.");
+    }
+
+    AgentDefinition& getAgentRef(const std::string& name) {
+        auto found = agents.find(name);
+
+        if (found != agents.end()) {
+            return found->second;
+        }
+
+        if (parent != nullptr) {
+            return parent->getAgentRef(name);
+        }
+
+        throw std::runtime_error("Runtime error: undefined agent '" + name + "'.");
     }
 
     bool hasModule(const std::string& name) const {
@@ -324,6 +359,21 @@ std::string requestOllama(const std::string& prompt) {
     return *result;
 }
 
+std::string requestAgent(const Environment::AgentDefinition& agent, const std::string& prompt) {
+    std::string composedPrompt = "You are acting as: " + agent.role;
+
+    if (agent.memoryEnabled && !agent.history.empty()) {
+        composedPrompt += "\n\nConversation memory:";
+
+        for (const std::string& entry : agent.history) {
+            composedPrompt += "\n" + entry;
+        }
+    }
+
+    composedPrompt += "\n\nUser request: " + prompt;
+    return requestOllama(composedPrompt);
+}
+
 bool isTruthy(const Value& value) {
     if (const auto* stringValue = std::get_if<std::string>(&value)) {
         return !stringValue->empty();
@@ -419,6 +469,23 @@ Value evaluate(const Expr& expression, Environment& environment) {
         return requestOllama(valueToString(evaluate(*aiExpr->prompt, environment)));
     }
 
+    if (const auto* agentAskExpr = dynamic_cast<const AgentAskExpr*>(&expression)) {
+        if (!environment.hasModule(kAiModuleName)) {
+            throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
+        }
+
+        Environment::AgentDefinition& agent = environment.getAgentRef(agentAskExpr->agentName);
+        const std::string prompt = valueToString(evaluate(*agentAskExpr->prompt, environment));
+        const std::string response = requestAgent(agent, prompt);
+
+        if (agent.memoryEnabled) {
+            agent.history.push_back("User: " + prompt);
+            agent.history.push_back("Agent: " + response);
+        }
+
+        return response;
+    }
+
     throw std::runtime_error("Runtime error: unsupported expression.");
 }
 
@@ -435,6 +502,12 @@ void execute(const Stmt& statement, Environment& environment) {
     if (const auto* assignmentStmt = dynamic_cast<const AssignmentStmt*>(&statement)) {
         environment.variables[assignmentStmt->name] =
             evaluate(*assignmentStmt->expression, environment);
+        return;
+    }
+
+    if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
+        environment.agents[agentStmt->name] =
+            Environment::AgentDefinition{agentStmt->role, agentStmt->memoryEnabled, {}};
         return;
     }
 

@@ -73,6 +73,10 @@ private:
             return parseFunctionStatement();
         }
 
+        if (match(AGENT)) {
+            return parseAgentStatement();
+        }
+
         if (match(IF)) {
             return parseIfStatement();
         }
@@ -118,6 +122,46 @@ private:
         }
 
         return std::make_unique<FunctionStmt>(name, std::move(parameters), parseBlock());
+    }
+
+    std::unique_ptr<Stmt> parseAgentStatement() {
+        std::string name = consume(IDENTIFIER, "Parser error: expected agent name.").value;
+        consume(LEFT_BRACE, "Parser error: expected '{' before agent body.");
+
+        std::string role;
+        bool memoryEnabled = false;
+        bool roleDefined = false;
+
+        while (!match(RIGHT_BRACE)) {
+            if (match(ROLE)) {
+                consume(COLON, "Parser error: expected ':' after role.");
+                role = consume(STRING, "Parser error: expected string after role:").value;
+                roleDefined = true;
+                continue;
+            }
+
+            if (match(MEMORY)) {
+                if (match(TRUE_TOKEN)) {
+                    memoryEnabled = true;
+                    continue;
+                }
+
+                if (match(FALSE_TOKEN)) {
+                    memoryEnabled = false;
+                    continue;
+                }
+
+                throw std::runtime_error("Parser error: expected true or false after memory.");
+            }
+
+            throw std::runtime_error("Parser error: unsupported field inside agent body.");
+        }
+
+        if (!roleDefined) {
+            throw std::runtime_error("Parser error: expected role field inside agent body.");
+        }
+
+        return std::make_unique<AgentStmt>(name, role, memoryEnabled);
     }
 
     std::unique_ptr<Stmt> parseIfStatement() {
@@ -187,6 +231,20 @@ private:
 
         if (match(IDENTIFIER)) {
             std::string name = previous().value;
+
+            if (match(DOT)) {
+                consume(IDENTIFIER, "Parser error: expected member name after '.'.");
+                std::string member = previous().value;
+
+                if (member != "ask") {
+                    throw std::runtime_error("Parser error: unsupported member '" + member + "'.");
+                }
+
+                consume(LEFT_PAREN, "Parser error: expected '(' after ask.");
+                std::unique_ptr<Expr> prompt = parseExpression();
+                consume(RIGHT_PAREN, "Parser error: expected ')' after ask argument.");
+                return std::make_unique<AgentAskExpr>(name, std::move(prompt));
+            }
 
             if (match(LEFT_PAREN)) {
                 std::vector<std::unique_ptr<Expr>> arguments;
