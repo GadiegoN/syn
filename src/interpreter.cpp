@@ -67,6 +67,20 @@ struct Environment {
         throw std::runtime_error("Runtime error: undefined variable '" + name + "'.");
     }
 
+    Value& getVariableRef(const std::string& name) {
+        auto found = variables.find(name);
+
+        if (found != variables.end()) {
+            return found->second;
+        }
+
+        if (parent != nullptr) {
+            return parent->getVariableRef(name);
+        }
+
+        throw std::runtime_error("Runtime error: undefined variable '" + name + "'.");
+    }
+
     const FunctionStmt* getFunction(const std::string& name) const {
         auto found = functions.find(name);
 
@@ -658,6 +672,31 @@ Value evaluateIndexExpression(const IndexExpr& expression, Environment& environm
     return (*arrayValue)[position];
 }
 
+Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
+    if (auto* identifierExpr = dynamic_cast<IdentifierExpr*>(&expression)) {
+        return environment.getVariableRef(identifierExpr->name);
+    }
+
+    if (auto* indexExpr = dynamic_cast<IndexExpr*>(&expression)) {
+        Value& target = resolveAssignmentTarget(*indexExpr->target, environment);
+        auto* arrayValue = std::get_if<ArrayValue>(&target);
+
+        if (arrayValue == nullptr) {
+            throw std::runtime_error("Runtime error: index target is not an array.");
+        }
+
+        const int position = static_cast<int>(asNumber(evaluate(*indexExpr->index, environment)));
+
+        if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
+            throw std::runtime_error("Runtime error: array index out of range.");
+        }
+
+        return (*arrayValue)[position];
+    }
+
+    throw std::runtime_error("Runtime error: invalid assignment target.");
+}
+
 Value evaluate(const Expr& expression, Environment& environment) {
     if (const auto* stringExpr = dynamic_cast<const StringExpr*>(&expression)) {
         return stringExpr->value;
@@ -735,6 +774,12 @@ void execute(const Stmt& statement, Environment& environment) {
     if (const auto* assignmentStmt = dynamic_cast<const AssignmentStmt*>(&statement)) {
         environment.variables[assignmentStmt->name] =
             evaluate(*assignmentStmt->expression, environment);
+        return;
+    }
+
+    if (const auto* indexAssignmentStmt = dynamic_cast<const IndexAssignmentStmt*>(&statement)) {
+        resolveAssignmentTarget(*indexAssignmentStmt->target, environment) =
+            evaluate(*indexAssignmentStmt->value, environment);
         return;
     }
 

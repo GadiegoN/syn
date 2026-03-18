@@ -97,10 +97,21 @@ private:
             return std::make_unique<PrintStmt>(parseExpression());
         }
 
-        if (peek().kind == IDENTIFIER && peekNext().kind == EQUAL) {
-            std::string name = advance().value;
-            advance();
-            return std::make_unique<AssignmentStmt>(name, parseExpression());
+        if (peek().kind == IDENTIFIER) {
+            const std::size_t statementStart = current;
+            std::unique_ptr<Expr> target = parseAssignmentTarget();
+
+            if (match(EQUAL)) {
+                if (const auto* identifier = dynamic_cast<const IdentifierExpr*>(target.get())) {
+                    return std::make_unique<AssignmentStmt>(identifier->name, parseExpression());
+                }
+
+                if (dynamic_cast<const IndexExpr*>(target.get()) != nullptr) {
+                    return std::make_unique<IndexAssignmentStmt>(std::move(target), parseExpression());
+                }
+            }
+
+            current = statementStart;
         }
 
         return std::make_unique<ExpressionStmt>(parseExpression());
@@ -380,6 +391,19 @@ private:
         }
 
         throw std::runtime_error("Parser error: expected an expression.");
+    }
+
+    std::unique_ptr<Expr> parseAssignmentTarget() {
+        std::string name = consume(IDENTIFIER, "Parser error: expected assignment target.").value;
+        std::unique_ptr<Expr> expression = std::make_unique<IdentifierExpr>(name);
+
+        while (match(LEFT_BRACKET)) {
+            std::unique_ptr<Expr> index = parseExpression();
+            consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
+            expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+        }
+
+        return expression;
     }
 };
 

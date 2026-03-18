@@ -109,6 +109,15 @@ struct AssignmentStmt : Stmt {
     std::unique_ptr<Expr> expression;
 };
 
+struct IndexAssignmentStmt : Stmt {
+    IndexAssignmentStmt(std::unique_ptr<Expr> targetExpression, std::unique_ptr<Expr> valueExpression)
+        : target(std::move(targetExpression)),
+          value(std::move(valueExpression)) {}
+
+    std::unique_ptr<Expr> target;
+    std::unique_ptr<Expr> value;
+};
+
 struct ExpressionStmt : Stmt {
     explicit ExpressionStmt(std::unique_ptr<Expr> expressionNode)
         : expression(std::move(expressionNode)) {}
