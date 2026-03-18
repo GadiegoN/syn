@@ -47,6 +47,8 @@ constexpr const char* kEndsWithFunctionName = "ends_with";
 constexpr const char* kReadFileFunctionName = "read_file";
 constexpr const char* kWriteFileFunctionName = "write_file";
 constexpr const char* kAppendFileFunctionName = "append_file";
+constexpr const char* kExistsFunctionName = "exists";
+constexpr const char* kDeleteFileFunctionName = "delete_file";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -1105,6 +1107,24 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
         return writeFileContents(rawPath, content, true);
+    }
+
+    if (expression.name == kExistsFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'exists' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::exists(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kDeleteFileFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'delete_file' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::remove(resolvePath(rawPath)) ? 1.0 : 0.0;
     }
 
     if (expression.name == kHttpGetFunctionName) {
