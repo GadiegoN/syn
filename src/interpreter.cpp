@@ -47,6 +47,8 @@ constexpr const char* kEndsWithFunctionName = "ends_with";
 constexpr const char* kReadFileFunctionName = "read_file";
 constexpr const char* kWriteFileFunctionName = "write_file";
 constexpr const char* kAppendFileFunctionName = "append_file";
+constexpr const char* kHttpGetFunctionName = "http_get";
+constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -323,8 +325,21 @@ std::string utf8FromWide(const std::wstring& input) {
     }
 
     const int size = WideCharToMultiByte(CP_UTF8, 0, input.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string output(size - 1, '\0');
+    std::string output(size, '\0');
     WideCharToMultiByte(CP_UTF8, 0, input.c_str(), -1, output.data(), size, nullptr, nullptr);
+    output.pop_back();
+    return output;
+}
+
+std::wstring wideFromUtf8(const std::string& input) {
+    if (input.empty()) {
+        return L"";
+    }
+
+    const int size = MultiByteToWideChar(CP_UTF8, 0, input.c_str(), -1, nullptr, 0);
+    std::wstring output(size, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, input.c_str(), -1, output.data(), size);
+    output.pop_back();
     return output;
 }
 
@@ -350,6 +365,113 @@ std::string readHttpResponse(HINTERNET request) {
 
         response.append(buffer.data(), downloaded);
     } while (available > 0);
+
+    return response;
+}
+
+std::string requestHttp(
+    const std::string& method,
+    const std::string& url,
+    const std::optional<std::string>& body = std::nullopt,
+    const std::optional<std::string>& contentType = std::nullopt) {
+    const std::wstring wideUrl = wideFromUtf8(url);
+
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwSchemeLength = static_cast<DWORD>(-1);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    components.dwUrlPathLength = static_cast<DWORD>(-1);
+    components.dwExtraInfoLength = static_cast<DWORD>(-1);
+
+    if (!WinHttpCrackUrl(wideUrl.c_str(), 0, 0, &components)) {
+        throw std::runtime_error("Runtime error: invalid URL '" + url + "'.");
+    }
+
+    const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
+    const std::wstring host(components.lpszHostName, components.dwHostNameLength);
+    std::wstring path(components.lpszUrlPath, components.dwUrlPathLength);
+
+    if (components.dwExtraInfoLength > 0) {
+        path += std::wstring(components.lpszExtraInfo, components.dwExtraInfoLength);
+    }
+
+    HINTERNET session = WinHttpOpen(
+        L"syn/1.0",
+        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+
+    if (session == nullptr) {
+        throw std::runtime_error("Runtime error: failed to initialize WinHTTP.");
+    }
+
+    HINTERNET connection = WinHttpConnect(session, host.c_str(), components.nPort, 0);
+
+    if (connection == nullptr) {
+        WinHttpCloseHandle(session);
+        throw std::runtime_error("Runtime error: could not connect to '" + url + "'.");
+    }
+
+    const std::wstring wideMethod = wideFromUtf8(method);
+    HINTERNET request = WinHttpOpenRequest(
+        connection,
+        wideMethod.c_str(),
+        path.c_str(),
+        nullptr,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        secure ? WINHTTP_FLAG_SECURE : 0);
+
+    if (request == nullptr) {
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        throw std::runtime_error("Runtime error: failed to create HTTP request.");
+    }
+
+    std::wstring headers;
+
+    if (contentType.has_value()) {
+        headers = L"Content-Type: " + wideFromUtf8(*contentType) + L"\r\n";
+    }
+
+    const std::string payload = body.value_or("");
+    const BOOL sent = WinHttpSendRequest(
+        request,
+        headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+        headers.empty() ? 0 : static_cast<DWORD>(-1L),
+        payload.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(payload.data()),
+        static_cast<DWORD>(payload.size()),
+        static_cast<DWORD>(payload.size()),
+        0);
+
+    if (!sent || !WinHttpReceiveResponse(request, nullptr)) {
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        throw std::runtime_error("Runtime error: HTTP request failed for '" + url + "'.");
+    }
+
+    DWORD statusCode = 0;
+    DWORD statusCodeSize = sizeof(statusCode);
+    WinHttpQueryHeaders(
+        request,
+        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX,
+        &statusCode,
+        &statusCodeSize,
+        WINHTTP_NO_HEADER_INDEX);
+
+    const std::string response = readHttpResponse(request);
+
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+
+    if (statusCode < 200 || statusCode >= 300) {
+        throw std::runtime_error(
+            "Runtime error: HTTP request failed with status " + std::to_string(statusCode) + ".");
+    }
 
     return response;
 }
@@ -959,6 +1081,25 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         output << content;
         return static_cast<double>(content.size());
+    }
+
+    if (expression.name == kHttpGetFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'http_get' expected 1 argument.");
+        }
+
+        const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
+        return requestHttp("GET", url);
+    }
+
+    if (expression.name == kHttpPostFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'http_post' expected 2 arguments.");
+        }
+
+        const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string body = valueToString(evaluate(*expression.arguments[1], environment));
+        return requestHttp("POST", url, body, "application/json");
     }
 
     const FunctionStmt* function = environment.getFunction(expression.name);
