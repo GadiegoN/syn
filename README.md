@@ -1,168 +1,201 @@
 # syn
 
-**syn** é uma linguagem de programação em desenvolvimento.
-Este repositório contém a implementação inicial do runtime da linguagem e a infraestrutura base para execução de arquivos `.syn`.
+`syn` e uma linguagem interpretada experimental com foco em integracao com IA e agentes.
 
-O objetivo do projeto é construir uma linguagem interpretada com pipeline clássico de execução:
+O projeto implementa um pipeline classico:
 
-```
+```text
 source file
-   ↓
-lexer
-   ↓
-parser
-   ↓
-AST
-   ↓
-interpreter
-   ↓
-output
+  -> lexer
+  -> parser
+  -> AST
+  -> interpreter
+  -> output
 ```
 
-No estágio atual (Mês 1 — Atualização 2), o projeto implementa a CLI da linguagem,
-leitura de arquivos `.syn` e um **lexer inicial** responsável por transformar
-o código fonte em tokens.
+Hoje o runtime ja executa scripts `.syn`, suporta fluxo basico de linguagem e integra com Ollama local para chamadas de IA e agentes com memoria.
 
 ---
 
-# Estado atual do projeto
+# Estado atual
 
-A implementação atual fornece um executável chamado **syn** com suporte ao comando:
+Comandos disponiveis:
 
-```
+```text
 syn run <file.syn>
+syn repl
+syn version
 ```
 
-Nesta fase o executável:
+Recursos ja implementados:
 
-1. recebe argumentos da linha de comando
-2. abre o arquivo `.syn`
-3. lê todo o conteúdo do arquivo
-4. imprime o código fonte no terminal
+1. `print`
+2. variaveis
+3. funcoes
+4. `if`
+5. `loop`
+6. `import ai`
+7. `ai "prompt"`
+8. `agent ... { role: "...", memory true }`
+9. `agente.ask("...")`
 
-A linguagem ainda **não interpreta o código**.
-O objetivo desta etapa é estabelecer a infraestrutura necessária para as próximas fases do compilador.
+Exemplos de sintaxe:
+
+```syn
+print "Ola mundo"
+```
+
+```syn
+name = "Gadiegon"
+print name
+```
+
+```syn
+fn greet(nome) {
+  print "Ola " + nome
+}
+
+greet("Dev")
+```
+
+```syn
+loop 3 {
+  print "oi"
+}
+```
+
+```syn
+import ai
+print ai "Explique fusao nuclear em termos simples"
+```
+
+```syn
+import ai
+
+agent pesquisador {
+  role: "cientista"
+  memory true
+}
+
+print pesquisador.ask("Explique entropia em uma frase")
+```
 
 ---
 
-# Estrutura do projeto
+# Estrutura
 
-```
+```text
 syn/
-├─ src/
-│  ├─ main.cpp
-│  ├─ lexer.cpp
-│  └─ token.cpp
-│
-├─ includes/
-│  ├─ lexer.hpp
-│  └─ token.hpp
-│
-├─ examples/
-│  └─ hello.syn
-│
-├─ CMakeLists.txt
-└─ README.md
+|-- src/
+|-- includes/
+|-- examples/
+|-- CMakeLists.txt
+`-- README.md
 ```
 
-**src/**
-Contém o código fonte da linguagem.
-
-**include/**
-Reservado para headers e interfaces públicas do projeto.
-
-**examples/**
-Arquivos de exemplo escritos em `.syn`.
-
-**CMakeLists.txt**
-Configuração de build usando CMake.
+- `src/`: implementacao da CLI, lexer, parser e interpretador
+- `includes/`: headers da linguagem
+- `examples/`: scripts `.syn` de teste
 
 ---
 
-# Objetivo da linguagem
+# Compilacao
 
-syn é uma linguagem experimental voltada para integração nativa com IA e agentes inteligentes.
-O objetivo do projeto é explorar novas formas de interação entre código e modelos de linguagem.
+Gerar os arquivos de build:
 
----
-
-# Compilação
-
-Este projeto utiliza **CMake** para gerar o sistema de build.
-
-Gerar arquivos de build:
-
-```
+```powershell
 cmake -S . -B build
 ```
 
-Compilar o projeto:
+Compilar:
 
-```
+```powershell
 cmake --build build
 ```
 
-Após a compilação o executável será gerado em:
+Executavel gerado:
 
-```
+```text
 build/Debug/syn.exe
 ```
 
 ---
 
-# Executando um arquivo `.syn`
+# Testar Do Zero
 
-Execute o exemplo incluído no projeto:
+Se voce perdeu a sessao e quer voltar a testar no `cmd`, use:
 
-```
-build\Debug\syn.exe run examples\hello.syn
-```
-
-Saída esperada:
-
-```
-TOKEN PRINT
-TOKEN STRING "Hello world"
-TOKEN EOF
+```cmd
+D:
+cd \www2\lp\syn
+chcp 65001
+set SYN_OLLAMA_MODEL=llama3.2:1b
+.\build\Debug\syn.exe run examples\teste4.syn
 ```
 
----
+Para abrir o REPL:
 
-# Exemplo de código
-
-`examples/hello.syn`
-
-```
-print "Hello world"
-```
-
-Neste estágio da implementação o código é processado pelo lexer, que converte o source em uma sequência de tokens.
-
----
-
-# Roadmap imediato
-
-Próximas etapas do desenvolvimento da linguagem:
-
-1. ~~Lexer — tokenização do código fonte~~
-2. Parser — construção da árvore de sintaxe (AST)
-3. AST — representação estrutural do programa
-4. Interpreter — execução da árvore de sintaxe
-
-Ao final dessas etapas o seguinte código deverá funcionar:
-
-```
-print "Hello world"
+```cmd
+D:
+cd \www2\lp\syn
+chcp 65001
+set SYN_OLLAMA_MODEL=llama3.2:1b
+.\build\Debug\syn.exe repl
 ```
 
-com saída:
+Para ver a versao:
 
-```
-Hello world
+```cmd
+.\build\Debug\syn.exe version
 ```
 
 ---
 
-# Licença
+# Exemplos
 
-Este projeto está em desenvolvimento inicial.
+Arquivos disponiveis em `examples/`:
+
+- `hello.syn`: print simples
+- `teste2.syn`: variaveis
+- `teste3.syn`: funcoes
+- `teste4.syn`: chamada direta de IA
+- `teste5.syn`: agente com role
+- `teste6.syn`: agente com memoria
+
+Rodando um exemplo:
+
+```cmd
+.\build\Debug\syn.exe run examples\teste6.syn
+```
+
+---
+
+# Ollama
+
+Para `ai "prompt"` e `agent.ask(...)` funcionarem, o Ollama precisa estar instalado e o modelo precisa existir localmente.
+
+Exemplo de uso com o modelo atual:
+
+```cmd
+set SYN_OLLAMA_MODEL=llama3.2:1b
+```
+
+Se o terminal mostrar caracteres quebrados, rode:
+
+```cmd
+chcp 65001
+```
+
+---
+
+# Proximos Passos
+
+O roteiro inicial ja foi concluido em versao funcional. Os proximos avancos naturais agora sao:
+
+1. operadores e expressoes mais completos
+2. `else` e comparacoes
+3. `return` em funcoes
+4. modulos reais entre arquivos `.syn`
+5. configuracao mais rica para agentes
+6. memoria nomeada e persistente
+

@@ -397,6 +397,11 @@ double asNumber(const Value& value) {
 Value evaluate(const Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
 
+Environment& incrementalEnvironment() {
+    static Environment environment;
+    return environment;
+}
+
 void executeBlock(const Program& statements, Environment& environment) {
     for (const auto& statement : statements) {
         execute(*statement, environment);
@@ -558,4 +563,16 @@ void interpret(const Program& program) {
     for (const auto& statement : program) {
         execute(*statement, environment);
     }
+}
+
+void interpretIncremental(const Program& program) {
+    Environment& environment = incrementalEnvironment();
+
+    for (const auto& statement : program) {
+        execute(*statement, environment);
+    }
+}
+
+void resetInterpreter() {
+    incrementalEnvironment() = Environment();
 }

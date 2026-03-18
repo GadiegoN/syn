@@ -4,5 +4,7 @@
 #include "ast.hpp"
 
 void interpret(const Program& program);
+void interpretIncremental(const Program& program);
+void resetInterpreter();
 
 #endif

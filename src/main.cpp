@@ -1,6 +1,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "interpreter.hpp"
@@ -8,39 +9,103 @@
 #include "parser.hpp"
 #include "token.hpp"
 
+namespace {
+
+constexpr const char* kVersion = "0.1.0";
+
+int executeSource(const std::string& source, bool incremental) {
+    try {
+        std::vector<Token> tokens = tokenize(source);
+        Program program = parse(tokens);
+
+        if (incremental) {
+            interpretIncremental(program);
+        } else {
+            interpret(program);
+        }
+    } catch (const std::exception& error) {
+        std::cout << error.what() << "\n";
+        return 1;
+    }
+
+    return 0;
+}
+
+int runFile(const std::string& file) {
+    std::ifstream input(file);
+
+    if (!input.is_open()) {
+        std::cout << "Error: could not open file: " << file << "\n";
+        return 1;
+    }
+
+    std::stringstream buffer;
+    buffer << input.rdbuf();
+    return executeSource(buffer.str(), false);
+}
+
+int runRepl() {
+    resetInterpreter();
+    std::cout << "syn repl " << kVersion << "\n";
+    std::cout << "Type 'exit' to quit.\n";
+
+    std::string line;
+
+    while (true) {
+        std::cout << "> ";
+
+        if (!std::getline(std::cin, line)) {
+            std::cout << "\n";
+            return 0;
+        }
+
+        if (line == "exit") {
+            return 0;
+        }
+
+        if (line.empty()) {
+            continue;
+        }
+
+        executeSource(line, true);
+    }
+}
+
+void printUsage() {
+    std::cout << "Usage:\n";
+    std::cout << "  syn run <file.syn>\n";
+    std::cout << "  syn repl\n";
+    std::cout << "  syn version\n";
+}
+
+}  // namespace
+
 int main(int argc, char* argv[]) {
-    if (argc < 3) {
-        std::cout << "Usage: syn run file.syn\n";
+    if (argc < 2) {
+        printUsage();
         return 1;
     }
 
     std::string command = argv[1];
-    std::string file = argv[2];
 
     if (command == "run") {
-        std::ifstream input(file);
-
-        if (!input.is_open()) {
-            std::cout << "Error: could not open file: " << file << "\n";
+        if (argc < 3) {
+            printUsage();
             return 1;
         }
 
-        std::stringstream buffer;
-        buffer << input.rdbuf();
-        std::string source = buffer.str();
+        return runFile(argv[2]);
+    }
 
-        try {
-            std::vector<Token> tokens = tokenize(source);
-            Program program = parse(tokens);
-            interpret(program);
-        } catch (const std::exception& error) {
-            std::cout << error.what() << "\n";
-            return 1;
-        }
+    if (command == "repl") {
+        return runRepl();
+    }
 
+    if (command == "version") {
+        std::cout << "syn " << kVersion << "\n";
         return 0;
     }
 
-    std::cout << "Usage: syn run file.syn\n";
+    printUsage();
     return 1;
 }
