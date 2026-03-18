@@ -1,0 +1,4 @@
+import ai
+resposta = ai "Explique fusao nuclear em termos simples"
+print resposta
+

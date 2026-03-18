@@ -1,25 +1,476 @@
 #include "interpreter.hpp"
 
+#include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <set>
+#include <sstream>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+#include <windows.h>
+#include <winhttp.h>
+
+#pragma comment(lib, "winhttp.lib")
 
 namespace {
 
-std::string evaluate(const Expr& expression) {
+using Value = std::variant<std::string, double>;
+
+constexpr const char* kAiModuleName = "ai";
+constexpr const char* kDefaultOllamaModel = "llama3.2";
+constexpr wchar_t kOllamaHost[] = L"localhost";
+constexpr INTERNET_PORT kOllamaPort = 11434;
+constexpr wchar_t kOllamaPath[] = L"/api/generate";
+
+struct Environment {
+    explicit Environment(Environment* parentEnvironment = nullptr)
+        : parent(parentEnvironment) {}
+
+    std::unordered_map<std::string, Value> variables;
+    std::unordered_map<std::string, const FunctionStmt*> functions;
+    std::set<std::string> modules;
+    Environment* parent;
+
+    Value getVariable(const std::string& name) const {
+        auto found = variables.find(name);
+
+        if (found != variables.end()) {
+            return found->second;
+        }
+
+        if (parent != nullptr) {
+            return parent->getVariable(name);
+        }
+
+        throw std::runtime_error("Runtime error: undefined variable '" + name + "'.");
+    }
+
+    const FunctionStmt* getFunction(const std::string& name) const {
+        auto found = functions.find(name);
+
+        if (found != functions.end()) {
+            return found->second;
+        }
+
+        if (parent != nullptr) {
+            return parent->getFunction(name);
+        }
+
+        throw std::runtime_error("Runtime error: undefined function '" + name + "'.");
+    }
+
+    bool hasModule(const std::string& name) const {
+        if (modules.find(name) != modules.end()) {
+            return true;
+        }
+
+        if (parent != nullptr) {
+            return parent->hasModule(name);
+        }
+
+        return false;
+    }
+};
+
+std::string valueToString(const Value& value) {
+    if (const auto* stringValue = std::get_if<std::string>(&value)) {
+        return *stringValue;
+    }
+
+    if (const auto* numberValue = std::get_if<double>(&value)) {
+        std::ostringstream output;
+        output << std::setprecision(15) << *numberValue;
+        return output.str();
+    }
+
+    throw std::runtime_error("Runtime error: unsupported value.");
+}
+
+std::string jsonEscape(const std::string& input) {
+    std::string escaped;
+
+    for (char ch : input) {
+        switch (ch) {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            case '\t':
+                escaped += "\\t";
+                break;
+            default:
+                escaped += ch;
+                break;
+        }
+    }
+
+    return escaped;
+}
+
+std::string jsonUnescape(std::string_view input) {
+    std::string value;
+
+    for (std::size_t index = 0; index < input.size(); index++) {
+        char ch = input[index];
+
+        if (ch != '\\') {
+            value += ch;
+            continue;
+        }
+
+        if (index + 1 >= input.size()) {
+            break;
+        }
+
+        index++;
+
+        switch (input[index]) {
+            case '\\':
+                value += '\\';
+                break;
+            case '"':
+                value += '"';
+                break;
+            case 'n':
+                value += '\n';
+                break;
+            case 'r':
+                value += '\r';
+                break;
+            case 't':
+                value += '\t';
+                break;
+            default:
+                value += input[index];
+                break;
+        }
+    }
+
+    return value;
+}
+
+std::optional<std::string> extractJsonStringField(
+    const std::string& json,
+    const std::string& fieldName) {
+    const std::string key = "\"" + fieldName + "\":\"";
+    const std::size_t start = json.find(key);
+
+    if (start == std::string::npos) {
+        return std::nullopt;
+    }
+
+    std::size_t index = start + key.size();
+    bool escaped = false;
+
+    for (std::size_t end = index; end < json.size(); end++) {
+        if (!escaped && json[end] == '"') {
+            return jsonUnescape(std::string_view(json).substr(index, end - index));
+        }
+
+        escaped = (!escaped && json[end] == '\\');
+
+        if (json[end] != '\\') {
+            escaped = false;
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::string utf8FromWide(const std::wstring& input) {
+    if (input.empty()) {
+        return "";
+    }
+
+    const int size = WideCharToMultiByte(CP_UTF8, 0, input.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string output(size - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, input.c_str(), -1, output.data(), size, nullptr, nullptr);
+    return output;
+}
+
+std::string readHttpResponse(HINTERNET request) {
+    std::string response;
+    DWORD available = 0;
+
+    do {
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            throw std::runtime_error("Runtime error: failed to read Ollama response size.");
+        }
+
+        if (available == 0) {
+            break;
+        }
+
+        std::vector<char> buffer(available);
+        DWORD downloaded = 0;
+
+        if (!WinHttpReadData(request, buffer.data(), available, &downloaded)) {
+            throw std::runtime_error("Runtime error: failed to read Ollama response.");
+        }
+
+        response.append(buffer.data(), downloaded);
+    } while (available > 0);
+
+    return response;
+}
+
+std::string requestOllama(const std::string& prompt) {
+    const char* envModel = std::getenv("SYN_OLLAMA_MODEL");
+    const std::string model = (envModel != nullptr && envModel[0] != '\0')
+        ? envModel
+        : kDefaultOllamaModel;
+
+    const std::string body =
+        "{\"model\":\"" + jsonEscape(model) + "\",\"prompt\":\"" + jsonEscape(prompt) +
+        "\",\"stream\":false}";
+
+    HINTERNET session = WinHttpOpen(
+        L"syn/1.0",
+        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+
+    if (session == nullptr) {
+        throw std::runtime_error("Runtime error: failed to initialize WinHTTP.");
+    }
+
+    HINTERNET connection = WinHttpConnect(session, kOllamaHost, kOllamaPort, 0);
+
+    if (connection == nullptr) {
+        WinHttpCloseHandle(session);
+        throw std::runtime_error("Runtime error: could not connect to Ollama.");
+    }
+
+    HINTERNET request = WinHttpOpenRequest(
+        connection,
+        L"POST",
+        kOllamaPath,
+        nullptr,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        0);
+
+    if (request == nullptr) {
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        throw std::runtime_error("Runtime error: failed to create Ollama request.");
+    }
+
+    const wchar_t* headers = L"Content-Type: application/json\r\n";
+    const BOOL sent = WinHttpSendRequest(
+        request,
+        headers,
+        static_cast<DWORD>(-1L),
+        const_cast<char*>(body.data()),
+        static_cast<DWORD>(body.size()),
+        static_cast<DWORD>(body.size()),
+        0);
+
+    if (!sent || !WinHttpReceiveResponse(request, nullptr)) {
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        throw std::runtime_error(
+            "Runtime error: failed to call Ollama. Is Ollama running on http://localhost:11434?");
+    }
+
+    DWORD statusCode = 0;
+    DWORD statusCodeSize = sizeof(statusCode);
+    WinHttpQueryHeaders(
+        request,
+        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX,
+        &statusCode,
+        &statusCodeSize,
+        WINHTTP_NO_HEADER_INDEX);
+
+    const std::string response = readHttpResponse(request);
+
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+
+    if (statusCode != 200) {
+        const std::optional<std::string> error = extractJsonStringField(response, "error");
+
+        if (error.has_value()) {
+            throw std::runtime_error("Runtime error: Ollama error: " + *error);
+        }
+
+        throw std::runtime_error(
+            "Runtime error: Ollama request failed with status " + std::to_string(statusCode) + ".");
+    }
+
+    const std::optional<std::string> result = extractJsonStringField(response, "response");
+
+    if (!result.has_value()) {
+        throw std::runtime_error("Runtime error: invalid Ollama response.");
+    }
+
+    return *result;
+}
+
+bool isTruthy(const Value& value) {
+    if (const auto* stringValue = std::get_if<std::string>(&value)) {
+        return !stringValue->empty();
+    }
+
+    if (const auto* numberValue = std::get_if<double>(&value)) {
+        return *numberValue != 0.0;
+    }
+
+    throw std::runtime_error("Runtime error: unsupported truthy value.");
+}
+
+double asNumber(const Value& value) {
+    if (const auto* numberValue = std::get_if<double>(&value)) {
+        return *numberValue;
+    }
+
+    throw std::runtime_error("Runtime error: expected a number.");
+}
+
+Value evaluate(const Expr& expression, Environment& environment);
+void execute(const Stmt& statement, Environment& environment);
+
+void executeBlock(const Program& statements, Environment& environment) {
+    for (const auto& statement : statements) {
+        execute(*statement, environment);
+    }
+}
+
+Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& environment) {
+    Value left = evaluate(*expression.left, environment);
+    Value right = evaluate(*expression.right, environment);
+
+    if (expression.op == "+") {
+        if (std::holds_alternative<double>(left) && std::holds_alternative<double>(right)) {
+            return std::get<double>(left) + std::get<double>(right);
+        }
+
+        return valueToString(left) + valueToString(right);
+    }
+
+    throw std::runtime_error("Runtime error: unsupported operator '" + expression.op + "'.");
+}
+
+Value evaluateCallExpression(const CallExpr& expression, Environment& environment) {
+    const FunctionStmt* function = environment.getFunction(expression.name);
+
+    if (expression.arguments.size() != function->parameters.size()) {
+        throw std::runtime_error(
+            "Runtime error: function '" + expression.name + "' expected " +
+            std::to_string(function->parameters.size()) + " arguments but received " +
+            std::to_string(expression.arguments.size()) + ".");
+    }
+
+    Environment localEnvironment(&environment);
+
+    for (std::size_t index = 0; index < function->parameters.size(); index++) {
+        localEnvironment.variables[function->parameters[index]] =
+            evaluate(*expression.arguments[index], environment);
+    }
+
+    executeBlock(function->body, localEnvironment);
+
+    return std::string("");
+}
+
+Value evaluate(const Expr& expression, Environment& environment) {
     if (const auto* stringExpr = dynamic_cast<const StringExpr*>(&expression)) {
         return stringExpr->value;
     }
 
+    if (const auto* numberExpr = dynamic_cast<const NumberExpr*>(&expression)) {
+        return numberExpr->value;
+    }
+
     if (const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(&expression)) {
-        throw std::runtime_error("Runtime error: undefined variable '" + identifierExpr->name + "'.");
+        return environment.getVariable(identifierExpr->name);
+    }
+
+    if (const auto* binaryExpr = dynamic_cast<const BinaryExpr*>(&expression)) {
+        return evaluateBinaryExpression(*binaryExpr, environment);
+    }
+
+    if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {
+        return evaluateCallExpression(*callExpr, environment);
+    }
+
+    if (const auto* aiExpr = dynamic_cast<const AIExpr*>(&expression)) {
+        if (!environment.hasModule(kAiModuleName)) {
+            throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
+        }
+
+        return requestOllama(valueToString(evaluate(*aiExpr->prompt, environment)));
     }
 
     throw std::runtime_error("Runtime error: unsupported expression.");
 }
 
-void execute(const Stmt& statement) {
+void execute(const Stmt& statement, Environment& environment) {
+    if (const auto* importStmt = dynamic_cast<const ImportStmt*>(&statement)) {
+        if (importStmt->module != "ai") {
+            throw std::runtime_error("Runtime error: unknown module '" + importStmt->module + "'.");
+        }
+
+        environment.modules.insert(importStmt->module);
+        return;
+    }
+
+    if (const auto* assignmentStmt = dynamic_cast<const AssignmentStmt*>(&statement)) {
+        environment.variables[assignmentStmt->name] =
+            evaluate(*assignmentStmt->expression, environment);
+        return;
+    }
+
+    if (const auto* functionStmt = dynamic_cast<const FunctionStmt*>(&statement)) {
+        environment.functions[functionStmt->name] = functionStmt;
+        return;
+    }
+
+    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(&statement)) {
+        if (isTruthy(evaluate(*ifStmt->condition, environment))) {
+            executeBlock(ifStmt->thenBranch, environment);
+        }
+        return;
+    }
+
+    if (const auto* loopStmt = dynamic_cast<const LoopStmt*>(&statement)) {
+        double iterations = asNumber(evaluate(*loopStmt->count, environment));
+
+        if (iterations < 0) {
+            throw std::runtime_error("Runtime error: loop count cannot be negative.");
+        }
+
+        for (int index = 0; index < static_cast<int>(iterations); index++) {
+            executeBlock(loopStmt->body, environment);
+        }
+
+        return;
+    }
+
     if (const auto* printStmt = dynamic_cast<const PrintStmt*>(&statement)) {
-        std::cout << evaluate(*printStmt->expression) << "\n";
+        std::cout << valueToString(evaluate(*printStmt->expression, environment)) << "\n";
+        return;
+    }
+
+    if (const auto* expressionStmt = dynamic_cast<const ExpressionStmt*>(&statement)) {
+        evaluate(*expressionStmt->expression, environment);
         return;
     }
 
@@ -29,7 +480,9 @@ void execute(const Stmt& statement) {
 }  // namespace
 
 void interpret(const Program& program) {
+    Environment environment;
+
     for (const auto& statement : program) {
-        execute(*statement);
+        execute(*statement, environment);
     }
 }

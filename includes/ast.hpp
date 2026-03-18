@@ -5,6 +5,9 @@
 #include <string>
 #include <vector>
 
+struct Stmt;
+using Program = std::vector<std::unique_ptr<Stmt>>;
+
 struct Expr {
     virtual ~Expr() = default;
 };
@@ -15,10 +18,42 @@ struct StringExpr : Expr {
     std::string value;
 };
 
+struct NumberExpr : Expr {
+    explicit NumberExpr(double literal) : value(literal) {}
+
+    double value;
+};
+
 struct IdentifierExpr : Expr {
     explicit IdentifierExpr(std::string identifier) : name(std::move(identifier)) {}
 
     std::string name;
+};
+
+struct BinaryExpr : Expr {
+    BinaryExpr(std::unique_ptr<Expr> leftNode, std::string binaryOperator, std::unique_ptr<Expr> rightNode)
+        : left(std::move(leftNode)),
+          op(std::move(binaryOperator)),
+          right(std::move(rightNode)) {}
+
+    std::unique_ptr<Expr> left;
+    std::string op;
+    std::unique_ptr<Expr> right;
+};
+
+struct CallExpr : Expr {
+    CallExpr(std::string functionIdentifier, std::vector<std::unique_ptr<Expr>> argumentList)
+        : name(std::move(functionIdentifier)), arguments(std::move(argumentList)) {}
+
+    std::string name;
+    std::vector<std::unique_ptr<Expr>> arguments;
+};
+
+struct AIExpr : Expr {
+    explicit AIExpr(std::unique_ptr<Expr> promptExpression)
+        : prompt(std::move(promptExpression)) {}
+
+    std::unique_ptr<Expr> prompt;
 };
 
 struct Stmt {
@@ -32,6 +67,54 @@ struct PrintStmt : Stmt {
     std::unique_ptr<Expr> expression;
 };
 
-using Program = std::vector<std::unique_ptr<Stmt>>;
+struct AssignmentStmt : Stmt {
+    AssignmentStmt(std::string identifier, std::unique_ptr<Expr> expressionNode)
+        : name(std::move(identifier)), expression(std::move(expressionNode)) {}
+
+    std::string name;
+    std::unique_ptr<Expr> expression;
+};
+
+struct ExpressionStmt : Stmt {
+    explicit ExpressionStmt(std::unique_ptr<Expr> expressionNode)
+        : expression(std::move(expressionNode)) {}
+
+    std::unique_ptr<Expr> expression;
+};
+
+struct FunctionStmt : Stmt {
+    FunctionStmt(std::string identifier, std::vector<std::string> parameterList, Program functionBody)
+        : name(std::move(identifier)),
+          parameters(std::move(parameterList)),
+          body(std::move(functionBody)) {}
+
+    std::string name;
+    std::vector<std::string> parameters;
+    Program body;
+};
+
+struct IfStmt : Stmt {
+    IfStmt(std::unique_ptr<Expr> conditionNode, Program thenBranchBody)
+        : condition(std::move(conditionNode)),
+          thenBranch(std::move(thenBranchBody)) {}
+
+    std::unique_ptr<Expr> condition;
+    Program thenBranch;
+};
+
+struct LoopStmt : Stmt {
+    LoopStmt(std::unique_ptr<Expr> countExpression, Program loopBody)
+        : count(std::move(countExpression)),
+          body(std::move(loopBody)) {}
+
+    std::unique_ptr<Expr> count;
+    Program body;
+};
+
+struct ImportStmt : Stmt {
+    explicit ImportStmt(std::string moduleIdentifier) : module(std::move(moduleIdentifier)) {}
+
+    std::string module;
+};
 
 #endif

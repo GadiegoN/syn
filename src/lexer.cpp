@@ -14,17 +14,27 @@ std::vector<Token> tokenize(const std::string& source) {
             continue;
         }
 
-        if (std::isalpha(static_cast<unsigned char>(current))) {
+        if (std::isalpha(static_cast<unsigned char>(current)) || current == '_') {
             std::string word;
 
             while (i < source.size() &&
-                   std::isalpha(static_cast<unsigned char>(source[i]))) {
+                   (std::isalnum(static_cast<unsigned char>(source[i])) || source[i] == '_')) {
                 word += source[i];
                 i++;
             }
 
             if (word == "print") {
                 tokens.push_back({PRINT, word});
+            } else if (word == "fn") {
+                tokens.push_back({FN, word});
+            } else if (word == "if") {
+                tokens.push_back({IF, word});
+            } else if (word == "loop") {
+                tokens.push_back({LOOP, word});
+            } else if (word == "import") {
+                tokens.push_back({IMPORT, word});
+            } else if (word == "ai") {
+                tokens.push_back({AI, word});
             } else {
                 tokens.push_back({IDENTIFIER, word});
             }
@@ -46,6 +56,72 @@ std::vector<Token> tokenize(const std::string& source) {
             }
 
             tokens.push_back({STRING, value});
+            continue;
+        }
+
+        if (std::isdigit(static_cast<unsigned char>(current))) {
+            std::string number;
+
+            while (i < source.size() &&
+                   std::isdigit(static_cast<unsigned char>(source[i]))) {
+                number += source[i];
+                i++;
+            }
+
+            if (i < source.size() && source[i] == '.') {
+                number += source[i];
+                i++;
+
+                while (i < source.size() &&
+                       std::isdigit(static_cast<unsigned char>(source[i]))) {
+                    number += source[i];
+                    i++;
+                }
+            }
+
+            tokens.push_back({NUMBER, number});
+            continue;
+        }
+
+        if (current == '=') {
+            tokens.push_back({EQUAL, "="});
+            i++;
+            continue;
+        }
+
+        if (current == '+') {
+            tokens.push_back({PLUS, "+"});
+            i++;
+            continue;
+        }
+
+        if (current == '(') {
+            tokens.push_back({LEFT_PAREN, "("});
+            i++;
+            continue;
+        }
+
+        if (current == ')') {
+            tokens.push_back({RIGHT_PAREN, ")"});
+            i++;
+            continue;
+        }
+
+        if (current == '{') {
+            tokens.push_back({LEFT_BRACE, "{"});
+            i++;
+            continue;
+        }
+
+        if (current == '}') {
+            tokens.push_back({RIGHT_BRACE, "}"});
+            i++;
+            continue;
+        }
+
+        if (current == ',') {
+            tokens.push_back({COMMA, ","});
+            i++;
             continue;
         }
 

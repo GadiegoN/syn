@@ -5,8 +5,21 @@
 
 enum TokenType {
     PRINT,
+    FN,
+    IF,
+    LOOP,
+    IMPORT,
+    AI,
     STRING,
+    NUMBER,
     IDENTIFIER,
+    EQUAL,
+    PLUS,
+    LEFT_PAREN,
+    RIGHT_PAREN,
+    LEFT_BRACE,
+    RIGHT_BRACE,
+    COMMA,
     EOF_TOKEN
 };
 
