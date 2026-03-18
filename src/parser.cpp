@@ -302,6 +302,20 @@ private:
             return std::make_unique<AIExpr>(parsePrimary());
         }
 
+        if (match(LEFT_BRACKET)) {
+            std::vector<std::unique_ptr<Expr>> elements;
+
+            if (!match(RIGHT_BRACKET)) {
+                do {
+                    elements.push_back(parseExpression());
+                } while (match(COMMA));
+
+                consume(RIGHT_BRACKET, "Parser error: expected ']' after array elements.");
+            }
+
+            return std::make_unique<ArrayExpr>(std::move(elements));
+        }
+
         if (match(STRING)) {
             return std::make_unique<StringExpr>(previous().value);
         }
@@ -320,6 +334,7 @@ private:
 
         if (match(IDENTIFIER)) {
             std::string name = previous().value;
+            std::unique_ptr<Expr> expression = std::make_unique<IdentifierExpr>(name);
 
             if (match(DOT)) {
                 consume(IDENTIFIER, "Parser error: expected member name after '.'.");
@@ -332,10 +347,10 @@ private:
                 consume(LEFT_PAREN, "Parser error: expected '(' after ask.");
                 std::unique_ptr<Expr> prompt = parseExpression();
                 consume(RIGHT_PAREN, "Parser error: expected ')' after ask argument.");
-                return std::make_unique<AgentAskExpr>(name, std::move(prompt));
+                expression = std::make_unique<AgentAskExpr>(name, std::move(prompt));
             }
 
-            if (match(LEFT_PAREN)) {
+            else if (match(LEFT_PAREN)) {
                 std::vector<std::unique_ptr<Expr>> arguments;
 
                 if (!match(RIGHT_PAREN)) {
@@ -346,10 +361,16 @@ private:
                     consume(RIGHT_PAREN, "Parser error: expected ')' after arguments.");
                 }
 
-                return std::make_unique<CallExpr>(name, std::move(arguments));
+                expression = std::make_unique<CallExpr>(name, std::move(arguments));
             }
 
-            return std::make_unique<IdentifierExpr>(name);
+            while (match(LEFT_BRACKET)) {
+                std::unique_ptr<Expr> index = parseExpression();
+                consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
+                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+            }
+
+            return expression;
         }
 
         if (match(LEFT_PAREN)) {

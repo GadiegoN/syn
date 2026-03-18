@@ -74,6 +74,10 @@ std::string tokenTypeToString(SynTokenType type) {
             return "LEFT_BRACE";
         case RIGHT_BRACE:
             return "RIGHT_BRACE";
+        case LEFT_BRACKET:
+            return "LEFT_BRACKET";
+        case RIGHT_BRACKET:
+            return "RIGHT_BRACKET";
         case COMMA:
             return "COMMA";
         case EOF_TOKEN:

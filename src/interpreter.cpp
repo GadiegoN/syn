@@ -25,7 +25,11 @@
 
 namespace {
 
-using Value = std::variant<std::string, double>;
+struct Value;
+using ArrayValue = std::vector<Value>;
+struct Value : std::variant<std::string, double, ArrayValue> {
+    using std::variant<std::string, double, ArrayValue>::variant;
+};
 
 constexpr const char* kAiModuleName = "ai";
 constexpr const char* kDefaultOllamaModel = "llama3.2";
@@ -131,6 +135,21 @@ std::string valueToString(const Value& value) {
         std::ostringstream output;
         output << std::setprecision(15) << *numberValue;
         return output.str();
+    }
+
+    if (const auto* arrayValue = std::get_if<ArrayValue>(&value)) {
+        std::string output = "[";
+
+        for (std::size_t index = 0; index < arrayValue->size(); index++) {
+            if (index > 0) {
+                output += ", ";
+            }
+
+            output += valueToString((*arrayValue)[index]);
+        }
+
+        output += "]";
+        return output;
     }
 
     throw std::runtime_error("Runtime error: unsupported value.");
@@ -417,6 +436,10 @@ bool valuesEqual(const Value& left, const Value& right) {
         return *leftNumber == std::get<double>(right);
     }
 
+    if (const auto* leftArray = std::get_if<ArrayValue>(&left)) {
+        return *leftArray == std::get<ArrayValue>(right);
+    }
+
     return false;
 }
 
@@ -606,6 +629,35 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
     }
 }
 
+Value evaluateArrayExpression(const ArrayExpr& expression, Environment& environment) {
+    ArrayValue elements;
+
+    for (const auto& element : expression.elements) {
+        elements.push_back(evaluate(*element, environment));
+    }
+
+    return elements;
+}
+
+Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment) {
+    Value target = evaluate(*expression.target, environment);
+    Value index = evaluate(*expression.index, environment);
+
+    const auto* arrayValue = std::get_if<ArrayValue>(&target);
+
+    if (arrayValue == nullptr) {
+        throw std::runtime_error("Runtime error: index target is not an array.");
+    }
+
+    const int position = static_cast<int>(asNumber(index));
+
+    if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
+        throw std::runtime_error("Runtime error: array index out of range.");
+    }
+
+    return (*arrayValue)[position];
+}
+
 Value evaluate(const Expr& expression, Environment& environment) {
     if (const auto* stringExpr = dynamic_cast<const StringExpr*>(&expression)) {
         return stringExpr->value;
@@ -625,6 +677,14 @@ Value evaluate(const Expr& expression, Environment& environment) {
 
     if (const auto* unaryExpr = dynamic_cast<const UnaryExpr*>(&expression)) {
         return evaluateUnaryExpression(*unaryExpr, environment);
+    }
+
+    if (const auto* arrayExpr = dynamic_cast<const ArrayExpr*>(&expression)) {
+        return evaluateArrayExpression(*arrayExpr, environment);
+    }
+
+    if (const auto* indexExpr = dynamic_cast<const IndexExpr*>(&expression)) {
+        return evaluateIndexExpression(*indexExpr, environment);
     }
 
     if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {

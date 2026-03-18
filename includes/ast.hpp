@@ -50,6 +50,22 @@ struct UnaryExpr : Expr {
     std::unique_ptr<Expr> operand;
 };
 
+struct ArrayExpr : Expr {
+    explicit ArrayExpr(std::vector<std::unique_ptr<Expr>> elementList)
+        : elements(std::move(elementList)) {}
+
+    std::vector<std::unique_ptr<Expr>> elements;
+};
+
+struct IndexExpr : Expr {
+    IndexExpr(std::unique_ptr<Expr> targetExpression, std::unique_ptr<Expr> indexExpression)
+        : target(std::move(targetExpression)),
+          index(std::move(indexExpression)) {}
+
+    std::unique_ptr<Expr> target;
+    std::unique_ptr<Expr> index;
+};
+
 struct CallExpr : Expr {
     CallExpr(std::string functionIdentifier, std::vector<std::unique_ptr<Expr>> argumentList)
         : name(std::move(functionIdentifier)), arguments(std::move(argumentList)) {}

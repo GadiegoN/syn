@@ -209,6 +209,18 @@ std::vector<Token> tokenize(const std::string& source) {
             continue;
         }
 
+        if (current == '[') {
+            tokens.push_back({LEFT_BRACKET, "["});
+            i++;
+            continue;
+        }
+
+        if (current == ']') {
+            tokens.push_back({RIGHT_BRACKET, "]"});
+            i++;
+            continue;
+        }
+
         if (current == ',') {
             tokens.push_back({COMMA, ","});
             i++;
