@@ -734,6 +734,51 @@ std::filesystem::path resolvePath(const std::string& rawPath) {
     return currentExecutionDirectory() / path;
 }
 
+std::string readFileContents(const std::string& rawPath) {
+    std::ifstream input(resolvePath(rawPath), std::ios::binary);
+
+    if (!input.is_open()) {
+        throw std::runtime_error("Runtime error: could not open file '" + rawPath + "'.");
+    }
+
+    std::stringstream buffer;
+    buffer << input.rdbuf();
+    return buffer.str();
+}
+
+double writeFileContents(const std::string& rawPath, const std::string& content, bool append) {
+    std::ofstream output(
+        resolvePath(rawPath),
+        std::ios::binary | (append ? std::ios::app : std::ios::trunc));
+
+    if (!output.is_open()) {
+        throw std::runtime_error(
+            std::string("Runtime error: could not ") + (append ? "append file '" : "write file '") +
+            rawPath + "'.");
+    }
+
+    output << content;
+    return static_cast<double>(content.size());
+}
+
+std::vector<std::string> splitLines(const std::string& content) {
+    std::vector<std::string> lines;
+    std::stringstream stream(content);
+    std::string line;
+
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+
+        if (!line.empty()) {
+            lines.push_back(line);
+        }
+    }
+
+    return lines;
+}
+
 void executeProgram(const Program& program, Environment& environment) {
     for (const auto& statement : program) {
         execute(*statement, environment);
@@ -1039,15 +1084,7 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
-        std::ifstream input(resolvePath(rawPath), std::ios::binary);
-
-        if (!input.is_open()) {
-            throw std::runtime_error("Runtime error: could not open file '" + rawPath + "'.");
-        }
-
-        std::stringstream buffer;
-        buffer << input.rdbuf();
-        return buffer.str();
+        return readFileContents(rawPath);
     }
 
     if (expression.name == kWriteFileFunctionName) {
@@ -1057,14 +1094,7 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
-        std::ofstream output(resolvePath(rawPath), std::ios::binary | std::ios::trunc);
-
-        if (!output.is_open()) {
-            throw std::runtime_error("Runtime error: could not write file '" + rawPath + "'.");
-        }
-
-        output << content;
-        return static_cast<double>(content.size());
+        return writeFileContents(rawPath, content, false);
     }
 
     if (expression.name == kAppendFileFunctionName) {
@@ -1074,14 +1104,7 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
-        std::ofstream output(resolvePath(rawPath), std::ios::binary | std::ios::app);
-
-        if (!output.is_open()) {
-            throw std::runtime_error("Runtime error: could not append file '" + rawPath + "'.");
-        }
-
-        output << content;
-        return static_cast<double>(content.size());
+        return writeFileContents(rawPath, content, true);
     }
 
     if (expression.name == kHttpGetFunctionName) {
@@ -1274,6 +1297,36 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             }
 
             return history;
+        }
+
+        if (expression.method == "save") {
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'save' expected 1 argument.");
+            }
+
+            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            std::string content;
+
+            for (std::size_t index = 0; index < agent.history.size(); index++) {
+                if (index > 0) {
+                    content += "\n";
+                }
+
+                content += agent.history[index];
+            }
+
+            return writeFileContents(path, content, false);
+        }
+
+        if (expression.method == "load") {
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'load' expected 1 argument.");
+            }
+
+            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::vector<std::string> lines = splitLines(readFileContents(path));
+            agent.history.insert(agent.history.end(), lines.begin(), lines.end());
+            return static_cast<double>(agent.history.size());
         }
 
         throw std::runtime_error("Runtime error: unsupported agent method '" + expression.method + "'.");
