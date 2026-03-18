@@ -418,10 +418,23 @@ private:
         std::string name = consume(IDENTIFIER, "Parser error: expected assignment target.").value;
         std::unique_ptr<Expr> expression = std::make_unique<IdentifierExpr>(name);
 
-        while (match(LEFT_BRACKET)) {
-            std::unique_ptr<Expr> index = parseExpression();
-            consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
-            expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+        while (true) {
+            if (match(DOT)) {
+                const std::string member = consumeMemberName();
+                expression = std::make_unique<IndexExpr>(
+                    std::move(expression),
+                    std::make_unique<StringExpr>(member));
+                continue;
+            }
+
+            if (match(LEFT_BRACKET)) {
+                std::unique_ptr<Expr> index = parseExpression();
+                consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
+                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+                continue;
+            }
+
+            break;
         }
 
         return expression;
