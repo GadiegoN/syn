@@ -9,9 +9,11 @@
 #include <optional>
 #include <map>
 #include <set>
+#include <thread>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <chrono>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -54,6 +56,8 @@ constexpr const char* kMkdirFunctionName = "mkdir";
 constexpr const char* kEnvFunctionName = "env";
 constexpr const char* kCwdFunctionName = "cwd";
 constexpr const char* kArgsFunctionName = "args";
+constexpr const char* kTimeFunctionName = "time";
+constexpr const char* kSleepFunctionName = "sleep";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -1201,6 +1205,33 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         return values;
+    }
+
+    if (expression.name == kTimeFunctionName) {
+        if (!expression.arguments.empty()) {
+            throw std::runtime_error("Runtime error: function 'time' expected 0 arguments.");
+        }
+
+        const auto now = std::chrono::system_clock::now();
+        const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+            now.time_since_epoch());
+        return static_cast<double>(seconds.count());
+    }
+
+    if (expression.name == kSleepFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'sleep' expected 1 argument.");
+        }
+
+        const double milliseconds = asNumber(evaluate(*expression.arguments[0], environment));
+
+        if (milliseconds < 0) {
+            throw std::runtime_error("Runtime error: sleep duration cannot be negative.");
+        }
+
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(static_cast<int>(milliseconds)));
+        return 0.0;
     }
 
     if (expression.name == kHttpGetFunctionName) {
