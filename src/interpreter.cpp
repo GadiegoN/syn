@@ -51,6 +51,8 @@ constexpr const char* kExistsFunctionName = "exists";
 constexpr const char* kDeleteFileFunctionName = "delete_file";
 constexpr const char* kListDirFunctionName = "list_dir";
 constexpr const char* kMkdirFunctionName = "mkdir";
+constexpr const char* kEnvFunctionName = "env";
+constexpr const char* kCwdFunctionName = "cwd";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -1161,6 +1163,24 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         return std::filesystem::create_directories(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kEnvFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'env' expected 1 argument.");
+        }
+
+        const std::string name = valueToString(evaluate(*expression.arguments[0], environment));
+        const char* value = std::getenv(name.c_str());
+        return value != nullptr ? std::string(value) : std::string("");
+    }
+
+    if (expression.name == kCwdFunctionName) {
+        if (!expression.arguments.empty()) {
+            throw std::runtime_error("Runtime error: function 'cwd' expected 0 arguments.");
+        }
+
+        return currentExecutionDirectory().string();
     }
 
     if (expression.name == kHttpGetFunctionName) {
