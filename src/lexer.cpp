@@ -45,6 +45,10 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({ROLE, word});
             } else if (word == "memory") {
                 tokens.push_back({MEMORY, word});
+            } else if (word == "and") {
+                tokens.push_back({AND, word});
+            } else if (word == "or") {
+                tokens.push_back({OR, word});
             } else if (word == "true") {
                 tokens.push_back({TRUE_TOKEN, word});
             } else if (word == "false") {

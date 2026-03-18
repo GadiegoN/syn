@@ -1,6 +1,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -19,9 +20,9 @@ int executeSource(const std::string& source, bool incremental) {
         Program program = parse(tokens);
 
         if (incremental) {
-            interpretIncremental(program);
+            interpretIncremental(std::move(program));
         } else {
-            interpret(program);
+            interpret(std::move(program));
         }
     } catch (const std::exception& error) {
         std::cout << error.what() << "\n";
@@ -41,11 +42,13 @@ int runFile(const std::string& file) {
 
     std::stringstream buffer;
     buffer << input.rdbuf();
+    setExecutionDirectory(std::filesystem::absolute(file).parent_path().string());
     return executeSource(buffer.str(), false);
 }
 
 int runRepl() {
     resetInterpreter();
+    setExecutionDirectory(std::filesystem::current_path().string());
     std::cout << "syn repl " << kVersion << "\n";
     std::cout << "Type 'exit' to quit.\n";
 

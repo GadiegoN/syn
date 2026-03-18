@@ -3,7 +3,7 @@
 
 #include <string>
 
-enum TokenType {
+enum SynTokenType {
     PRINT,
     FN,
     IF,
@@ -15,6 +15,8 @@ enum TokenType {
     AGENT,
     ROLE,
     MEMORY,
+    AND,
+    OR,
     TRUE_TOKEN,
     FALSE_TOKEN,
     STRING,
@@ -43,10 +45,10 @@ enum TokenType {
 };
 
 struct Token {
-    TokenType type;
+    SynTokenType kind;
     std::string value;
 };
 
-std::string tokenTypeToString(TokenType type);
+std::string tokenTypeToString(SynTokenType type);
 
 #endif

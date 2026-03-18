@@ -24,7 +24,7 @@ private:
     std::size_t current = 0;
 
     bool isAtEnd() const {
-        return peek().type == EOF_TOKEN;
+        return peek().kind == EOF_TOKEN;
     }
 
     const Token& peek() const {
@@ -51,8 +51,8 @@ private:
         return previous();
     }
 
-    bool match(TokenType type) {
-        if (peek().type != type) {
+    bool match(SynTokenType type) {
+        if (peek().kind != type) {
             return false;
         }
 
@@ -60,8 +60,8 @@ private:
         return true;
     }
 
-    const Token& consume(TokenType type, const std::string& message) {
-        if (peek().type == type) {
+    const Token& consume(SynTokenType type, const std::string& message) {
+        if (peek().kind == type) {
             return advance();
         }
 
@@ -97,7 +97,7 @@ private:
             return std::make_unique<PrintStmt>(parseExpression());
         }
 
-        if (peek().type == IDENTIFIER && peekNext().type == EQUAL) {
+        if (peek().kind == IDENTIFIER && peekNext().kind == EQUAL) {
             std::string name = advance().value;
             advance();
             return std::make_unique<AssignmentStmt>(name, parseExpression());
@@ -107,7 +107,35 @@ private:
     }
 
     std::unique_ptr<Expr> parseExpression() {
-        return parseComparison();
+        return parseOr();
+    }
+
+    std::unique_ptr<Expr> parseOr() {
+        std::unique_ptr<Expr> expression = parseAnd();
+
+        while (match(OR)) {
+            std::string op = previous().value;
+            expression = std::make_unique<BinaryExpr>(
+                std::move(expression),
+                op,
+                parseAnd());
+        }
+
+        return expression;
+    }
+
+    std::unique_ptr<Expr> parseAnd() {
+        std::unique_ptr<Expr> expression = parseComparison();
+
+        while (match(AND)) {
+            std::string op = previous().value;
+            expression = std::make_unique<BinaryExpr>(
+                std::move(expression),
+                op,
+                parseComparison());
+        }
+
+        return expression;
     }
 
     std::unique_ptr<Stmt> parseFunctionStatement() {
@@ -261,7 +289,7 @@ private:
     }
 
     std::unique_ptr<Expr> parseUnary() {
-        if (match(MINUS)) {
+        if (match(MINUS) || match(BANG)) {
             std::string op = previous().value;
             return std::make_unique<UnaryExpr>(op, parseUnary());
         }

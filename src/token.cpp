@@ -1,6 +1,6 @@
 #include "token.hpp"
 
-std::string tokenTypeToString(TokenType type) {
+std::string tokenTypeToString(SynTokenType type) {
     switch (type) {
         case PRINT:
             return "PRINT";
@@ -24,6 +24,10 @@ std::string tokenTypeToString(TokenType type) {
             return "ROLE";
         case MEMORY:
             return "MEMORY";
+        case AND:
+            return "AND";
+        case OR:
+            return "OR";
         case TRUE_TOKEN:
             return "TRUE";
         case FALSE_TOKEN:

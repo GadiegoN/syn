@@ -3,8 +3,9 @@
 
 #include "ast.hpp"
 
-void interpret(const Program& program);
-void interpretIncremental(const Program& program);
+void interpret(Program program);
+void interpretIncremental(Program program);
 void resetInterpreter();
+void setExecutionDirectory(const std::string& directory);
 
 #endif

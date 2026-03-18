@@ -1,10 +1,13 @@
 #include "interpreter.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -14,6 +17,9 @@
 #include <vector>
 #include <windows.h>
 #include <winhttp.h>
+
+#include "lexer.hpp"
+#include "parser.hpp"
 
 #pragma comment(lib, "winhttp.lib")
 
@@ -422,6 +428,74 @@ Environment& incrementalEnvironment() {
     return environment;
 }
 
+std::vector<std::filesystem::path>& executionDirectoryStack() {
+    static std::vector<std::filesystem::path> directories = {std::filesystem::current_path()};
+    return directories;
+}
+
+std::vector<std::shared_ptr<Program>>& retainedPrograms() {
+    static std::vector<std::shared_ptr<Program>> programs;
+    return programs;
+}
+
+std::set<std::string>& loadedImports() {
+    static std::set<std::string> imports;
+    return imports;
+}
+
+std::set<std::string>& activeImports() {
+    static std::set<std::string> imports;
+    return imports;
+}
+
+const std::filesystem::path& currentExecutionDirectory() {
+    return executionDirectoryStack().back();
+}
+
+void executeProgram(const Program& program, Environment& environment) {
+    for (const auto& statement : program) {
+        execute(*statement, environment);
+    }
+}
+
+void executeImportedModule(const std::filesystem::path& filePath, Environment& environment) {
+    const std::string normalized = std::filesystem::weakly_canonical(filePath).string();
+
+    if (loadedImports().find(normalized) != loadedImports().end()) {
+        return;
+    }
+
+    if (activeImports().find(normalized) != activeImports().end()) {
+        throw std::runtime_error("Runtime error: circular import detected for '" + normalized + "'.");
+    }
+
+    std::ifstream input(filePath);
+
+    if (!input.is_open()) {
+        throw std::runtime_error("Runtime error: could not open module '" + filePath.string() + "'.");
+    }
+
+    std::stringstream buffer;
+    buffer << input.rdbuf();
+
+    activeImports().insert(normalized);
+    executionDirectoryStack().push_back(filePath.parent_path());
+
+    try {
+        std::vector<Token> tokens = tokenize(buffer.str());
+        std::shared_ptr<Program> program = std::make_shared<Program>(parse(tokens));
+        retainedPrograms().push_back(program);
+        executeProgram(*program, environment);
+        loadedImports().insert(normalized);
+        activeImports().erase(normalized);
+        executionDirectoryStack().pop_back();
+    } catch (...) {
+        activeImports().erase(normalized);
+        executionDirectoryStack().pop_back();
+        throw;
+    }
+}
+
 void executeBlock(const Program& statements, Environment& environment) {
     for (const auto& statement : statements) {
         execute(*statement, environment);
@@ -482,6 +556,14 @@ Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& enviro
         return asNumber(left) >= asNumber(right) ? 1.0 : 0.0;
     }
 
+    if (expression.op == "and") {
+        return (isTruthy(left) && isTruthy(right)) ? 1.0 : 0.0;
+    }
+
+    if (expression.op == "or") {
+        return (isTruthy(left) || isTruthy(right)) ? 1.0 : 0.0;
+    }
+
     throw std::runtime_error("Runtime error: unsupported operator '" + expression.op + "'.");
 }
 
@@ -490,6 +572,10 @@ Value evaluateUnaryExpression(const UnaryExpr& expression, Environment& environm
 
     if (expression.op == "-") {
         return -asNumber(operand);
+    }
+
+    if (expression.op == "!") {
+        return isTruthy(operand) ? 0.0 : 1.0;
     }
 
     throw std::runtime_error("Runtime error: unsupported unary operator '" + expression.op + "'.");
@@ -575,11 +661,14 @@ Value evaluate(const Expr& expression, Environment& environment) {
 
 void execute(const Stmt& statement, Environment& environment) {
     if (const auto* importStmt = dynamic_cast<const ImportStmt*>(&statement)) {
-        if (importStmt->module != "ai") {
-            throw std::runtime_error("Runtime error: unknown module '" + importStmt->module + "'.");
+        if (importStmt->module == "ai") {
+            environment.modules.insert(importStmt->module);
+            return;
         }
 
-        environment.modules.insert(importStmt->module);
+        const std::filesystem::path modulePath =
+            currentExecutionDirectory() / (importStmt->module + ".syn");
+        executeImportedModule(modulePath, environment);
         return;
     }
 
@@ -642,22 +731,29 @@ void execute(const Stmt& statement, Environment& environment) {
 
 }  // namespace
 
-void interpret(const Program& program) {
+void interpret(Program program) {
     Environment environment;
-
-    for (const auto& statement : program) {
-        execute(*statement, environment);
-    }
+    loadedImports().clear();
+    activeImports().clear();
+    retainedPrograms().clear();
+    retainedPrograms().push_back(std::make_shared<Program>(std::move(program)));
+    executeProgram(*retainedPrograms().back(), environment);
 }
 
-void interpretIncremental(const Program& program) {
+void interpretIncremental(Program program) {
     Environment& environment = incrementalEnvironment();
-
-    for (const auto& statement : program) {
-        execute(*statement, environment);
-    }
+    retainedPrograms().push_back(std::make_shared<Program>(std::move(program)));
+    executeProgram(*retainedPrograms().back(), environment);
 }
 
 void resetInterpreter() {
     incrementalEnvironment() = Environment();
+    loadedImports().clear();
+    activeImports().clear();
+    retainedPrograms().clear();
+    executionDirectoryStack().assign(1, std::filesystem::current_path());
+}
+
+void setExecutionDirectory(const std::string& directory) {
+    executionDirectoryStack().assign(1, std::filesystem::path(directory));
 }
