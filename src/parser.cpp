@@ -177,6 +177,8 @@ private:
 
         std::string role;
         bool memoryEnabled = false;
+        std::string model;
+        double temperature = 0.7;
         bool roleDefined = false;
 
         while (!match(RIGHT_BRACE)) {
@@ -201,6 +203,25 @@ private:
                 throw std::runtime_error("Parser error: expected true or false after memory.");
             }
 
+            if (match(IDENTIFIER)) {
+                const std::string field = previous().value;
+                consume(COLON, "Parser error: expected ':' after agent field.");
+
+                if (field == "model") {
+                    model = consume(STRING, "Parser error: expected string after model:").value;
+                    continue;
+                }
+
+                if (field == "temperature") {
+                    temperature = std::strtod(
+                        consume(NUMBER, "Parser error: expected number after temperature:").value.c_str(),
+                        nullptr);
+                    continue;
+                }
+
+                throw std::runtime_error("Parser error: unsupported agent field '" + field + "'.");
+            }
+
             throw std::runtime_error("Parser error: unsupported field inside agent body.");
         }
 
@@ -208,7 +229,7 @@ private:
             throw std::runtime_error("Parser error: expected role field inside agent body.");
         }
 
-        return std::make_unique<AgentStmt>(name, role, memoryEnabled);
+        return std::make_unique<AgentStmt>(name, role, memoryEnabled, model, temperature);
     }
 
     std::unique_ptr<Stmt> parseIfStatement() {
@@ -336,7 +357,7 @@ private:
                 consume(RIGHT_BRACKET, "Parser error: expected ']' after array elements.");
             }
 
-            return std::make_unique<ArrayExpr>(std::move(elements));
+            return parsePostfix(std::make_unique<ArrayExpr>(std::move(elements)));
         }
 
         if (match(LEFT_BRACE)) {
@@ -359,70 +380,35 @@ private:
                 consume(RIGHT_BRACE, "Parser error: expected '}' after object fields.");
             }
 
-            return std::make_unique<ObjectExpr>(std::move(fields));
+            return parsePostfix(std::make_unique<ObjectExpr>(std::move(fields)));
         }
 
         if (match(STRING)) {
-            return std::make_unique<StringExpr>(previous().value);
+            return parsePostfix(std::make_unique<StringExpr>(previous().value));
         }
 
         if (match(NUMBER)) {
-            return std::make_unique<NumberExpr>(std::strtod(previous().value.c_str(), nullptr));
+            return parsePostfix(
+                std::make_unique<NumberExpr>(std::strtod(previous().value.c_str(), nullptr)));
         }
 
         if (match(TRUE_TOKEN)) {
-            return std::make_unique<NumberExpr>(1.0);
+            return parsePostfix(std::make_unique<NumberExpr>(1.0));
         }
 
         if (match(FALSE_TOKEN)) {
-            return std::make_unique<NumberExpr>(0.0);
+            return parsePostfix(std::make_unique<NumberExpr>(0.0));
         }
 
         if (match(IDENTIFIER)) {
             std::string name = previous().value;
-            std::unique_ptr<Expr> expression = std::make_unique<IdentifierExpr>(name);
-
-            if (match(DOT)) {
-                consume(IDENTIFIER, "Parser error: expected member name after '.'.");
-                std::string member = previous().value;
-
-                if (member != "ask") {
-                    throw std::runtime_error("Parser error: unsupported member '" + member + "'.");
-                }
-
-                consume(LEFT_PAREN, "Parser error: expected '(' after ask.");
-                std::unique_ptr<Expr> prompt = parseExpression();
-                consume(RIGHT_PAREN, "Parser error: expected ')' after ask argument.");
-                expression = std::make_unique<AgentAskExpr>(name, std::move(prompt));
-            }
-
-            else if (match(LEFT_PAREN)) {
-                std::vector<std::unique_ptr<Expr>> arguments;
-
-                if (!match(RIGHT_PAREN)) {
-                    do {
-                        arguments.push_back(parseExpression());
-                    } while (match(COMMA));
-
-                    consume(RIGHT_PAREN, "Parser error: expected ')' after arguments.");
-                }
-
-                expression = std::make_unique<CallExpr>(name, std::move(arguments));
-            }
-
-            while (match(LEFT_BRACKET)) {
-                std::unique_ptr<Expr> index = parseExpression();
-                consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
-                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
-            }
-
-            return expression;
+            return parsePostfix(std::make_unique<IdentifierExpr>(name));
         }
 
         if (match(LEFT_PAREN)) {
             std::unique_ptr<Expr> expression = parseExpression();
             consume(RIGHT_PAREN, "Parser error: expected ')' after expression.");
-            return expression;
+            return parsePostfix(std::move(expression));
         }
 
         throw std::runtime_error("Parser error: expected an expression.");
@@ -439,6 +425,67 @@ private:
         }
 
         return expression;
+    }
+
+    std::unique_ptr<Expr> parsePostfix(std::unique_ptr<Expr> expression) {
+        while (true) {
+            if (match(DOT)) {
+                const std::string member = consumeMemberName();
+
+                if (match(LEFT_PAREN)) {
+                    std::vector<std::unique_ptr<Expr>> arguments = parseArgumentList();
+                    expression = std::make_unique<MethodCallExpr>(
+                        std::move(expression), member, std::move(arguments));
+                    continue;
+                }
+
+                expression = std::make_unique<MemberExpr>(std::move(expression), member);
+                continue;
+            }
+
+            if (match(LEFT_PAREN)) {
+                const auto* identifier = dynamic_cast<const IdentifierExpr*>(expression.get());
+
+                if (identifier == nullptr) {
+                    throw std::runtime_error("Parser error: can only call named functions.");
+                }
+
+                std::vector<std::unique_ptr<Expr>> arguments = parseArgumentList();
+                expression = std::make_unique<CallExpr>(identifier->name, std::move(arguments));
+                continue;
+            }
+
+            if (match(LEFT_BRACKET)) {
+                std::unique_ptr<Expr> index = parseExpression();
+                consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
+                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+                continue;
+            }
+
+            return expression;
+        }
+    }
+
+    std::vector<std::unique_ptr<Expr>> parseArgumentList() {
+        std::vector<std::unique_ptr<Expr>> arguments;
+
+        if (!match(RIGHT_PAREN)) {
+            do {
+                arguments.push_back(parseExpression());
+            } while (match(COMMA));
+
+            consume(RIGHT_PAREN, "Parser error: expected ')' after arguments.");
+        }
+
+        return arguments;
+    }
+
+    std::string consumeMemberName() {
+        if (match(IDENTIFIER) || match(ROLE) || match(MEMORY)) {
+            return previous().value;
+        }
+
+        throw std::runtime_error("Parser error: expected member name after '.'.");
     }
 };
 

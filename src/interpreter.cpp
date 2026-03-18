@@ -36,6 +36,9 @@ constexpr const char* kAiModuleName = "ai";
 constexpr const char* kDefaultOllamaModel = "llama3.2";
 constexpr const char* kLenFunctionName = "len";
 constexpr const char* kPushFunctionName = "push";
+constexpr const char* kPopFunctionName = "pop";
+constexpr const char* kKeysFunctionName = "keys";
+constexpr const char* kValuesFunctionName = "values";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -47,6 +50,8 @@ struct Environment {
     struct AgentDefinition {
         std::string role;
         bool memoryEnabled = false;
+        std::string model;
+        double temperature = 0.7;
         std::vector<std::string> history;
     };
 
@@ -124,6 +129,18 @@ struct Environment {
         }
 
         throw std::runtime_error("Runtime error: undefined agent '" + name + "'.");
+    }
+
+    bool hasAgent(const std::string& name) const {
+        if (agents.find(name) != agents.end()) {
+            return true;
+        }
+
+        if (parent != nullptr) {
+            return parent->hasAgent(name);
+        }
+
+        return false;
     }
 
     bool hasModule(const std::string& name) const {
@@ -325,15 +342,25 @@ std::string readHttpResponse(HINTERNET request) {
     return response;
 }
 
-std::string requestOllama(const std::string& prompt) {
+std::string requestOllama(
+    const std::string& prompt,
+    const std::optional<std::string>& modelOverride = std::nullopt,
+    const std::optional<double>& temperatureOverride = std::nullopt) {
     const char* envModel = std::getenv("SYN_OLLAMA_MODEL");
-    const std::string model = (envModel != nullptr && envModel[0] != '\0')
-        ? envModel
-        : kDefaultOllamaModel;
+    const std::string model = modelOverride.has_value() && !modelOverride->empty()
+        ? *modelOverride
+        : (envModel != nullptr && envModel[0] != '\0') ? envModel : kDefaultOllamaModel;
 
-    const std::string body =
-        "{\"model\":\"" + jsonEscape(model) + "\",\"prompt\":\"" + jsonEscape(prompt) +
-        "\",\"stream\":false}";
+    std::ostringstream body;
+    body << "{\"model\":\"" << jsonEscape(model) << "\",\"prompt\":\"" << jsonEscape(prompt)
+         << "\",\"stream\":false";
+
+    if (temperatureOverride.has_value()) {
+        body << ",\"options\":{\"temperature\":" << *temperatureOverride << "}";
+    }
+
+    body << "}";
+    const std::string payload = body.str();
 
     HINTERNET session = WinHttpOpen(
         L"syn/1.0",
@@ -373,9 +400,9 @@ std::string requestOllama(const std::string& prompt) {
         request,
         headers,
         static_cast<DWORD>(-1L),
-        const_cast<char*>(body.data()),
-        static_cast<DWORD>(body.size()),
-        static_cast<DWORD>(body.size()),
+        const_cast<char*>(payload.data()),
+        static_cast<DWORD>(payload.size()),
+        static_cast<DWORD>(payload.size()),
         0);
 
     if (!sent || !WinHttpReceiveResponse(request, nullptr)) {
@@ -434,7 +461,9 @@ std::string requestAgent(const Environment::AgentDefinition& agent, const std::s
     }
 
     composedPrompt += "\n\nUser request: " + prompt;
-    return requestOllama(composedPrompt);
+    const std::optional<std::string> modelOverride =
+        agent.model.empty() ? std::nullopt : std::make_optional(agent.model);
+    return requestOllama(composedPrompt, modelOverride, agent.temperature);
 }
 
 bool isTruthy(const Value& value) {
@@ -522,6 +551,14 @@ bool hasVariableInCurrentScope(const Environment& environment, const std::string
 Value evaluate(const Expr& expression, Environment& environment);
 Value& resolveAssignmentTarget(Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
+
+std::string asObjectKey(const Value& value) {
+    if (const auto* stringValue = std::get_if<std::string>(&value)) {
+        return *stringValue;
+    }
+
+    throw std::runtime_error("Runtime error: object index must be a string.");
+}
 
 Environment& incrementalEnvironment() {
     static Environment environment;
@@ -720,6 +757,69 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         return static_cast<double>(arrayValue->size());
     }
 
+    if (expression.name == kPopFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'pop' expected 1 argument.");
+        }
+
+        Value& target = resolveAssignmentTarget(*expression.arguments[0], environment);
+        auto* arrayValue = std::get_if<ArrayValue>(&target);
+
+        if (arrayValue == nullptr) {
+            throw std::runtime_error("Runtime error: pop expects an array target.");
+        }
+
+        if (arrayValue->empty()) {
+            throw std::runtime_error("Runtime error: pop cannot be used on an empty array.");
+        }
+
+        Value value = arrayValue->back();
+        arrayValue->pop_back();
+        return value;
+    }
+
+    if (expression.name == kKeysFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'keys' expected 1 argument.");
+        }
+
+        Value value = evaluate(*expression.arguments[0], environment);
+        const auto* objectValue = std::get_if<ObjectValue>(&value);
+
+        if (objectValue == nullptr) {
+            throw std::runtime_error("Runtime error: keys expects an object.");
+        }
+
+        ArrayValue keys;
+
+        for (const auto& [key, fieldValue] : *objectValue) {
+            keys.push_back(key);
+        }
+
+        return keys;
+    }
+
+    if (expression.name == kValuesFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'values' expected 1 argument.");
+        }
+
+        Value value = evaluate(*expression.arguments[0], environment);
+        const auto* objectValue = std::get_if<ObjectValue>(&value);
+
+        if (objectValue == nullptr) {
+            throw std::runtime_error("Runtime error: values expects an object.");
+        }
+
+        ArrayValue values;
+
+        for (const auto& [key, fieldValue] : *objectValue) {
+            values.push_back(fieldValue);
+        }
+
+        return values;
+    }
+
     const FunctionStmt* function = environment.getFunction(expression.name);
 
     if (expression.arguments.size() != function->parameters.size()) {
@@ -764,6 +864,111 @@ Value evaluateObjectExpression(const ObjectExpr& expression, Environment& enviro
     return fields;
 }
 
+Value evaluateMemberExpression(const MemberExpr& expression, Environment& environment) {
+    if (const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(expression.target.get())) {
+        if (environment.hasAgent(identifierExpr->name)) {
+            const Environment::AgentDefinition agent = environment.getAgent(identifierExpr->name);
+
+            if (expression.member == "role") {
+                return agent.role;
+            }
+
+            if (expression.member == "memory") {
+                return agent.memoryEnabled ? 1.0 : 0.0;
+            }
+
+            if (expression.member == "model") {
+                return agent.model;
+            }
+
+            if (expression.member == "temperature") {
+                return agent.temperature;
+            }
+        }
+    }
+
+    Value target = evaluate(*expression.target, environment);
+    const auto* objectValue = std::get_if<ObjectValue>(&target);
+
+    if (objectValue == nullptr) {
+        throw std::runtime_error("Runtime error: member access expects an object or agent.");
+    }
+
+    auto found = objectValue->find(expression.member);
+
+    if (found == objectValue->end()) {
+        throw std::runtime_error("Runtime error: object key '" + expression.member + "' not found.");
+    }
+
+    return found->second;
+}
+
+Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment& environment) {
+    const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(expression.target.get());
+
+    if (identifierExpr != nullptr && environment.hasAgent(identifierExpr->name)) {
+        Environment::AgentDefinition& agent = environment.getAgentRef(identifierExpr->name);
+
+        if (expression.method == "ask") {
+            if (!environment.hasModule(kAiModuleName)) {
+                throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
+            }
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'ask' expected 1 argument.");
+            }
+
+            const std::string prompt = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string response = requestAgent(agent, prompt);
+
+            if (agent.memoryEnabled) {
+                agent.history.push_back("User: " + prompt);
+                agent.history.push_back("Agent: " + response);
+            }
+
+            return response;
+        }
+
+        if (expression.method == "remember") {
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error(
+                    "Runtime error: agent method 'remember' expected 1 argument.");
+            }
+
+            agent.history.push_back(valueToString(evaluate(*expression.arguments[0], environment)));
+            return static_cast<double>(agent.history.size());
+        }
+
+        if (expression.method == "clear") {
+            if (!expression.arguments.empty()) {
+                throw std::runtime_error("Runtime error: agent method 'clear' expected 0 arguments.");
+            }
+
+            agent.history.clear();
+            return 0.0;
+        }
+
+        if (expression.method == "history") {
+            if (!expression.arguments.empty()) {
+                throw std::runtime_error(
+                    "Runtime error: agent method 'history' expected 0 arguments.");
+            }
+
+            ArrayValue history;
+
+            for (const auto& entry : agent.history) {
+                history.push_back(entry);
+            }
+
+            return history;
+        }
+
+        throw std::runtime_error("Runtime error: unsupported agent method '" + expression.method + "'.");
+    }
+
+    throw std::runtime_error("Runtime error: method calls are only supported for agents.");
+}
+
 Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment) {
     Value target = evaluate(*expression.target, environment);
     Value index = evaluate(*expression.index, environment);
@@ -779,16 +984,11 @@ Value evaluateIndexExpression(const IndexExpr& expression, Environment& environm
     }
 
     if (const auto* objectValue = std::get_if<ObjectValue>(&target)) {
-        const auto* key = std::get_if<std::string>(&index);
-
-        if (key == nullptr) {
-            throw std::runtime_error("Runtime error: object index must be a string.");
-        }
-
-        auto found = objectValue->find(*key);
+        const std::string key = asObjectKey(index);
+        auto found = objectValue->find(key);
 
         if (found == objectValue->end()) {
-            throw std::runtime_error("Runtime error: object key '" + *key + "' not found.");
+            throw std::runtime_error("Runtime error: object key '" + key + "' not found.");
         }
 
         return found->second;
@@ -817,13 +1017,7 @@ Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
         }
 
         if (auto* objectValue = std::get_if<ObjectValue>(&target)) {
-            const auto* key = std::get_if<std::string>(&index);
-
-            if (key == nullptr) {
-                throw std::runtime_error("Runtime error: object index must be a string.");
-            }
-
-            return (*objectValue)[*key];
+            return (*objectValue)[asObjectKey(index)];
         }
 
         throw std::runtime_error("Runtime error: index target is not an array or object.");
@@ -865,8 +1059,16 @@ Value evaluate(const Expr& expression, Environment& environment) {
         return evaluateIndexExpression(*indexExpr, environment);
     }
 
+    if (const auto* memberExpr = dynamic_cast<const MemberExpr*>(&expression)) {
+        return evaluateMemberExpression(*memberExpr, environment);
+    }
+
     if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {
         return evaluateCallExpression(*callExpr, environment);
+    }
+
+    if (const auto* methodCallExpr = dynamic_cast<const MethodCallExpr*>(&expression)) {
+        return evaluateMethodCallExpression(*methodCallExpr, environment);
     }
 
     if (const auto* aiExpr = dynamic_cast<const AIExpr*>(&expression)) {
@@ -875,23 +1077,6 @@ Value evaluate(const Expr& expression, Environment& environment) {
         }
 
         return requestOllama(valueToString(evaluate(*aiExpr->prompt, environment)));
-    }
-
-    if (const auto* agentAskExpr = dynamic_cast<const AgentAskExpr*>(&expression)) {
-        if (!environment.hasModule(kAiModuleName)) {
-            throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
-        }
-
-        Environment::AgentDefinition& agent = environment.getAgentRef(agentAskExpr->agentName);
-        const std::string prompt = valueToString(evaluate(*agentAskExpr->prompt, environment));
-        const std::string response = requestAgent(agent, prompt);
-
-        if (agent.memoryEnabled) {
-            agent.history.push_back("User: " + prompt);
-            agent.history.push_back("Agent: " + response);
-        }
-
-        return response;
     }
 
     throw std::runtime_error("Runtime error: unsupported expression.");
@@ -924,7 +1109,8 @@ void execute(const Stmt& statement, Environment& environment) {
 
     if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
         environment.agents[agentStmt->name] =
-            Environment::AgentDefinition{agentStmt->role, agentStmt->memoryEnabled, {}};
+            Environment::AgentDefinition{
+                agentStmt->role, agentStmt->memoryEnabled, agentStmt->model, agentStmt->temperature, {}};
         return;
     }
 

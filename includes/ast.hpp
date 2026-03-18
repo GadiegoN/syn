@@ -78,6 +78,15 @@ struct IndexExpr : Expr {
     std::unique_ptr<Expr> index;
 };
 
+struct MemberExpr : Expr {
+    MemberExpr(std::unique_ptr<Expr> targetExpression, std::string memberName)
+        : target(std::move(targetExpression)),
+          member(std::move(memberName)) {}
+
+    std::unique_ptr<Expr> target;
+    std::string member;
+};
+
 struct CallExpr : Expr {
     CallExpr(std::string functionIdentifier, std::vector<std::unique_ptr<Expr>> argumentList)
         : name(std::move(functionIdentifier)), arguments(std::move(argumentList)) {}
@@ -86,19 +95,24 @@ struct CallExpr : Expr {
     std::vector<std::unique_ptr<Expr>> arguments;
 };
 
+struct MethodCallExpr : Expr {
+    MethodCallExpr(
+        std::unique_ptr<Expr> targetExpression,
+        std::string methodName,
+        std::vector<std::unique_ptr<Expr>> argumentList)
+        : target(std::move(targetExpression)),
+          method(std::move(methodName)),
+          arguments(std::move(argumentList)) {}
+
+    std::unique_ptr<Expr> target;
+    std::string method;
+    std::vector<std::unique_ptr<Expr>> arguments;
+};
+
 struct AIExpr : Expr {
     explicit AIExpr(std::unique_ptr<Expr> promptExpression)
         : prompt(std::move(promptExpression)) {}
 
-    std::unique_ptr<Expr> prompt;
-};
-
-struct AgentAskExpr : Expr {
-    AgentAskExpr(std::string agentIdentifier, std::unique_ptr<Expr> promptExpression)
-        : agentName(std::move(agentIdentifier)),
-          prompt(std::move(promptExpression)) {}
-
-    std::string agentName;
     std::unique_ptr<Expr> prompt;
 };
 
@@ -186,14 +200,23 @@ struct ImportStmt : Stmt {
 };
 
 struct AgentStmt : Stmt {
-    AgentStmt(std::string identifier, std::string agentRole, bool memoryFlag)
+    AgentStmt(
+        std::string identifier,
+        std::string agentRole,
+        bool memoryFlag,
+        std::string agentModel,
+        double agentTemperature)
         : name(std::move(identifier)),
           role(std::move(agentRole)),
-          memoryEnabled(memoryFlag) {}
+          memoryEnabled(memoryFlag),
+          model(std::move(agentModel)),
+          temperature(agentTemperature) {}
 
     std::string name;
     std::string role;
     bool memoryEnabled;
+    std::string model;
+    double temperature;
 };
 
 struct ReturnStmt : Stmt {
