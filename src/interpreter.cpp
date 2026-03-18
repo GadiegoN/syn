@@ -39,6 +39,11 @@ constexpr const char* kPushFunctionName = "push";
 constexpr const char* kPopFunctionName = "pop";
 constexpr const char* kKeysFunctionName = "keys";
 constexpr const char* kValuesFunctionName = "values";
+constexpr const char* kStrFunctionName = "str";
+constexpr const char* kNumFunctionName = "num";
+constexpr const char* kContainsFunctionName = "contains";
+constexpr const char* kStartsWithFunctionName = "starts_with";
+constexpr const char* kEndsWithFunctionName = "ends_with";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -822,6 +827,74 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         return values;
+    }
+
+    if (expression.name == kStrFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'str' expected 1 argument.");
+        }
+
+        return valueToString(evaluate(*expression.arguments[0], environment));
+    }
+
+    if (expression.name == kNumFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'num' expected 1 argument.");
+        }
+
+        Value value = evaluate(*expression.arguments[0], environment);
+
+        if (const auto* numberValue = std::get_if<double>(&value)) {
+            return *numberValue;
+        }
+
+        if (const auto* stringValue = std::get_if<std::string>(&value)) {
+            char* end = nullptr;
+            const double result = std::strtod(stringValue->c_str(), &end);
+
+            if (end == stringValue->c_str() || (end != nullptr && *end != '\0')) {
+                throw std::runtime_error("Runtime error: num could not parse '" + *stringValue + "'.");
+            }
+
+            return result;
+        }
+
+        throw std::runtime_error("Runtime error: num expects a string or number.");
+    }
+
+    if (expression.name == kContainsFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'contains' expected 2 arguments.");
+        }
+
+        const std::string text = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string fragment = valueToString(evaluate(*expression.arguments[1], environment));
+        return text.find(fragment) != std::string::npos ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kStartsWithFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'starts_with' expected 2 arguments.");
+        }
+
+        const std::string text = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string prefix = valueToString(evaluate(*expression.arguments[1], environment));
+        return text.rfind(prefix, 0) == 0 ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kEndsWithFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'ends_with' expected 2 arguments.");
+        }
+
+        const std::string text = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string suffix = valueToString(evaluate(*expression.arguments[1], environment));
+
+        if (suffix.size() > text.size()) {
+            return 0.0;
+        }
+
+        return text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0 ? 1.0 : 0.0;
     }
 
     const FunctionStmt* function = environment.getFunction(expression.name);
