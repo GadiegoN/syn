@@ -10,5 +10,7 @@ include_directories(includes)
 add_executable(syn
     src/main.cpp
     src/lexer.cpp
+    src/parser.cpp
+    src/interpreter.cpp
     src/token.cpp
 )

@@ -3,7 +3,9 @@
 #include <sstream>
 #include <vector>
 
+#include "interpreter.hpp"
 #include "lexer.hpp"
+#include "parser.hpp"
 #include "token.hpp"
 
 int main(int argc, char* argv[]) {
@@ -27,16 +29,13 @@ int main(int argc, char* argv[]) {
         buffer << input.rdbuf();
         std::string source = buffer.str();
 
-        std::vector<Token> tokens = tokenize(source);
-
-        for (const Token& token : tokens) {
-            std::cout << "TOKEN " << tokenTypeToString(token.type);
-
-            if (token.type == STRING || token.type == IDENTIFIER) {
-                std::cout << " \"" << token.value << "\"";
-            }
-
-            std::cout << "\n";
+        try {
+            std::vector<Token> tokens = tokenize(source);
+            Program program = parse(tokens);
+            interpret(program);
+        } catch (const std::exception& error) {
+            std::cout << error.what() << "\n";
+            return 1;
         }
 
         return 0;
