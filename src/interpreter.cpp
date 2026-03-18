@@ -27,8 +27,9 @@ namespace {
 
 struct Value;
 using ArrayValue = std::vector<Value>;
-struct Value : std::variant<std::string, double, ArrayValue> {
-    using std::variant<std::string, double, ArrayValue>::variant;
+using ObjectValue = std::map<std::string, Value>;
+struct Value : std::variant<std::string, double, ArrayValue, ObjectValue> {
+    using std::variant<std::string, double, ArrayValue, ObjectValue>::variant;
 };
 
 constexpr const char* kAiModuleName = "ai";
@@ -165,6 +166,23 @@ std::string valueToString(const Value& value) {
         }
 
         output += "]";
+        return output;
+    }
+
+    if (const auto* objectValue = std::get_if<ObjectValue>(&value)) {
+        std::string output = "{";
+        std::size_t index = 0;
+
+        for (const auto& [key, fieldValue] : *objectValue) {
+            if (index > 0) {
+                output += ", ";
+            }
+
+            output += "\"" + key + "\": " + valueToString(fieldValue);
+            index++;
+        }
+
+        output += "}";
         return output;
     }
 
@@ -428,6 +446,14 @@ bool isTruthy(const Value& value) {
         return *numberValue != 0.0;
     }
 
+    if (const auto* arrayValue = std::get_if<ArrayValue>(&value)) {
+        return !arrayValue->empty();
+    }
+
+    if (const auto* objectValue = std::get_if<ObjectValue>(&value)) {
+        return !objectValue->empty();
+    }
+
     throw std::runtime_error("Runtime error: unsupported truthy value.");
 }
 
@@ -453,7 +479,37 @@ bool valuesEqual(const Value& left, const Value& right) {
     }
 
     if (const auto* leftArray = std::get_if<ArrayValue>(&left)) {
-        return *leftArray == std::get<ArrayValue>(right);
+        const auto& rightArray = std::get<ArrayValue>(right);
+
+        if (leftArray->size() != rightArray.size()) {
+            return false;
+        }
+
+        for (std::size_t index = 0; index < leftArray->size(); index++) {
+            if (!valuesEqual((*leftArray)[index], rightArray[index])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    if (const auto* leftObject = std::get_if<ObjectValue>(&left)) {
+        const auto& rightObject = std::get<ObjectValue>(right);
+
+        if (leftObject->size() != rightObject.size()) {
+            return false;
+        }
+
+        for (const auto& [key, value] : *leftObject) {
+            auto found = rightObject.find(key);
+
+            if (found == rightObject.end() || !valuesEqual(value, found->second)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     return false;
@@ -641,7 +697,11 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
             return static_cast<double>(arrayValue->size());
         }
 
-        throw std::runtime_error("Runtime error: len expects a string or array.");
+        if (const auto* objectValue = std::get_if<ObjectValue>(&value)) {
+            return static_cast<double>(objectValue->size());
+        }
+
+        throw std::runtime_error("Runtime error: len expects a string, array, or object.");
     }
 
     if (expression.name == kPushFunctionName) {
@@ -694,23 +754,47 @@ Value evaluateArrayExpression(const ArrayExpr& expression, Environment& environm
     return elements;
 }
 
+Value evaluateObjectExpression(const ObjectExpr& expression, Environment& environment) {
+    ObjectValue fields;
+
+    for (const auto& field : expression.fields) {
+        fields[field.key] = evaluate(*field.value, environment);
+    }
+
+    return fields;
+}
+
 Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment) {
     Value target = evaluate(*expression.target, environment);
     Value index = evaluate(*expression.index, environment);
 
-    const auto* arrayValue = std::get_if<ArrayValue>(&target);
+    if (const auto* arrayValue = std::get_if<ArrayValue>(&target)) {
+        const int position = static_cast<int>(asNumber(index));
 
-    if (arrayValue == nullptr) {
-        throw std::runtime_error("Runtime error: index target is not an array.");
+        if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
+            throw std::runtime_error("Runtime error: array index out of range.");
+        }
+
+        return (*arrayValue)[position];
     }
 
-    const int position = static_cast<int>(asNumber(index));
+    if (const auto* objectValue = std::get_if<ObjectValue>(&target)) {
+        const auto* key = std::get_if<std::string>(&index);
 
-    if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
-        throw std::runtime_error("Runtime error: array index out of range.");
+        if (key == nullptr) {
+            throw std::runtime_error("Runtime error: object index must be a string.");
+        }
+
+        auto found = objectValue->find(*key);
+
+        if (found == objectValue->end()) {
+            throw std::runtime_error("Runtime error: object key '" + *key + "' not found.");
+        }
+
+        return found->second;
     }
 
-    return (*arrayValue)[position];
+    throw std::runtime_error("Runtime error: index target is not an array or object.");
 }
 
 Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
@@ -720,19 +804,29 @@ Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
 
     if (auto* indexExpr = dynamic_cast<IndexExpr*>(&expression)) {
         Value& target = resolveAssignmentTarget(*indexExpr->target, environment);
-        auto* arrayValue = std::get_if<ArrayValue>(&target);
+        Value index = evaluate(*indexExpr->index, environment);
 
-        if (arrayValue == nullptr) {
-            throw std::runtime_error("Runtime error: index target is not an array.");
+        if (auto* arrayValue = std::get_if<ArrayValue>(&target)) {
+            const int position = static_cast<int>(asNumber(index));
+
+            if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
+                throw std::runtime_error("Runtime error: array index out of range.");
+            }
+
+            return (*arrayValue)[position];
         }
 
-        const int position = static_cast<int>(asNumber(evaluate(*indexExpr->index, environment)));
+        if (auto* objectValue = std::get_if<ObjectValue>(&target)) {
+            const auto* key = std::get_if<std::string>(&index);
 
-        if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
-            throw std::runtime_error("Runtime error: array index out of range.");
+            if (key == nullptr) {
+                throw std::runtime_error("Runtime error: object index must be a string.");
+            }
+
+            return (*objectValue)[*key];
         }
 
-        return (*arrayValue)[position];
+        throw std::runtime_error("Runtime error: index target is not an array or object.");
     }
 
     throw std::runtime_error("Runtime error: invalid assignment target.");
@@ -761,6 +855,10 @@ Value evaluate(const Expr& expression, Environment& environment) {
 
     if (const auto* arrayExpr = dynamic_cast<const ArrayExpr*>(&expression)) {
         return evaluateArrayExpression(*arrayExpr, environment);
+    }
+
+    if (const auto* objectExpr = dynamic_cast<const ObjectExpr*>(&expression)) {
+        return evaluateObjectExpression(*objectExpr, environment);
     }
 
     if (const auto* indexExpr = dynamic_cast<const IndexExpr*>(&expression)) {

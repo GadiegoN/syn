@@ -57,6 +57,18 @@ struct ArrayExpr : Expr {
     std::vector<std::unique_ptr<Expr>> elements;
 };
 
+struct ObjectField {
+    std::string key;
+    std::unique_ptr<Expr> value;
+};
+
+struct ObjectExpr : Expr {
+    explicit ObjectExpr(std::vector<ObjectField> fieldList)
+        : fields(std::move(fieldList)) {}
+
+    std::vector<ObjectField> fields;
+};
+
 struct IndexExpr : Expr {
     IndexExpr(std::unique_ptr<Expr> targetExpression, std::unique_ptr<Expr> indexExpression)
         : target(std::move(targetExpression)),

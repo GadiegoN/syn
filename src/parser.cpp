@@ -339,6 +339,29 @@ private:
             return std::make_unique<ArrayExpr>(std::move(elements));
         }
 
+        if (match(LEFT_BRACE)) {
+            std::vector<ObjectField> fields;
+
+            if (!match(RIGHT_BRACE)) {
+                do {
+                    std::string key;
+
+                    if (match(STRING) || match(IDENTIFIER)) {
+                        key = previous().value;
+                    } else {
+                        throw std::runtime_error("Parser error: expected object key.");
+                    }
+
+                    consume(COLON, "Parser error: expected ':' after object key.");
+                    fields.push_back(ObjectField{key, parseExpression()});
+                } while (match(COMMA));
+
+                consume(RIGHT_BRACE, "Parser error: expected '}' after object fields.");
+            }
+
+            return std::make_unique<ObjectExpr>(std::move(fields));
+        }
+
         if (match(STRING)) {
             return std::make_unique<StringExpr>(previous().value);
         }
