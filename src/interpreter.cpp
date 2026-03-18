@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <chrono>
+#include <random>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -58,6 +59,8 @@ constexpr const char* kCwdFunctionName = "cwd";
 constexpr const char* kArgsFunctionName = "args";
 constexpr const char* kTimeFunctionName = "time";
 constexpr const char* kSleepFunctionName = "sleep";
+constexpr const char* kRandFunctionName = "rand";
+constexpr const char* kRandIntFunctionName = "rand_int";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -736,6 +739,11 @@ std::vector<std::string>& cliArguments() {
     return arguments;
 }
 
+std::mt19937& randomEngine() {
+    static std::mt19937 engine(std::random_device{}());
+    return engine;
+}
+
 const std::filesystem::path& currentExecutionDirectory() {
     return executionDirectoryStack().back();
 }
@@ -1232,6 +1240,31 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         std::this_thread::sleep_for(
             std::chrono::milliseconds(static_cast<int>(milliseconds)));
         return 0.0;
+    }
+
+    if (expression.name == kRandFunctionName) {
+        if (!expression.arguments.empty()) {
+            throw std::runtime_error("Runtime error: function 'rand' expected 0 arguments.");
+        }
+
+        std::uniform_real_distribution<double> distribution(0.0, 1.0);
+        return distribution(randomEngine());
+    }
+
+    if (expression.name == kRandIntFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'rand_int' expected 2 arguments.");
+        }
+
+        const int minimum = static_cast<int>(asNumber(evaluate(*expression.arguments[0], environment)));
+        const int maximum = static_cast<int>(asNumber(evaluate(*expression.arguments[1], environment)));
+
+        if (minimum > maximum) {
+            throw std::runtime_error("Runtime error: rand_int expected min <= max.");
+        }
+
+        std::uniform_int_distribution<int> distribution(minimum, maximum);
+        return static_cast<double>(distribution(randomEngine()));
     }
 
     if (expression.name == kHttpGetFunctionName) {
