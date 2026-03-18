@@ -49,6 +49,8 @@ constexpr const char* kWriteFileFunctionName = "write_file";
 constexpr const char* kAppendFileFunctionName = "append_file";
 constexpr const char* kExistsFunctionName = "exists";
 constexpr const char* kDeleteFileFunctionName = "delete_file";
+constexpr const char* kListDirFunctionName = "list_dir";
+constexpr const char* kMkdirFunctionName = "mkdir";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -1125,6 +1127,40 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         return std::filesystem::remove(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kListDirFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'list_dir' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::filesystem::path directory = resolvePath(rawPath);
+
+        if (!std::filesystem::exists(directory)) {
+            throw std::runtime_error("Runtime error: directory '" + rawPath + "' does not exist.");
+        }
+
+        if (!std::filesystem::is_directory(directory)) {
+            throw std::runtime_error("Runtime error: path '" + rawPath + "' is not a directory.");
+        }
+
+        ArrayValue entries;
+
+        for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+            entries.push_back(entry.path().filename().string());
+        }
+
+        return entries;
+    }
+
+    if (expression.name == kMkdirFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'mkdir' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::create_directories(resolvePath(rawPath)) ? 1.0 : 0.0;
     }
 
     if (expression.name == kHttpGetFunctionName) {
