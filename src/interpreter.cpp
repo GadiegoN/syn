@@ -160,6 +160,10 @@ struct ReturnSignal {
     Value value;
 };
 
+struct BreakSignal {};
+
+struct ContinueSignal {};
+
 std::string valueToString(const Value& value) {
     if (const auto* stringValue = std::get_if<std::string>(&value)) {
         return *stringValue;
@@ -1136,7 +1140,13 @@ void execute(const Stmt& statement, Environment& environment) {
         }
 
         for (int index = 0; index < static_cast<int>(iterations); index++) {
-            executeBlock(loopStmt->body, environment);
+            try {
+                executeBlock(loopStmt->body, environment);
+            } catch (const ContinueSignal&) {
+                continue;
+            } catch (const BreakSignal&) {
+                break;
+            }
         }
 
         return;
@@ -1156,7 +1166,13 @@ void execute(const Stmt& statement, Environment& environment) {
         try {
             for (const Value& item : *arrayValue) {
                 environment.variables[forStmt->iterator] = item;
-                executeBlock(forStmt->body, environment);
+                try {
+                    executeBlock(forStmt->body, environment);
+                } catch (const ContinueSignal&) {
+                    continue;
+                } catch (const BreakSignal&) {
+                    break;
+                }
             }
         } catch (...) {
             if (hadPreviousValue) {
@@ -1186,6 +1202,14 @@ void execute(const Stmt& statement, Environment& environment) {
         throw ReturnSignal{evaluate(*returnStmt->expression, environment)};
     }
 
+    if (dynamic_cast<const BreakStmt*>(&statement) != nullptr) {
+        throw BreakSignal{};
+    }
+
+    if (dynamic_cast<const ContinueStmt*>(&statement) != nullptr) {
+        throw ContinueSignal{};
+    }
+
     if (const auto* expressionStmt = dynamic_cast<const ExpressionStmt*>(&statement)) {
         evaluate(*expressionStmt->expression, environment);
         return;
@@ -1202,13 +1226,27 @@ void interpret(Program program) {
     activeImports().clear();
     retainedPrograms().clear();
     retainedPrograms().push_back(std::make_shared<Program>(std::move(program)));
-    executeProgram(*retainedPrograms().back(), environment);
+
+    try {
+        executeProgram(*retainedPrograms().back(), environment);
+    } catch (const BreakSignal&) {
+        throw std::runtime_error("Runtime error: 'break' used outside a loop.");
+    } catch (const ContinueSignal&) {
+        throw std::runtime_error("Runtime error: 'continue' used outside a loop.");
+    }
 }
 
 void interpretIncremental(Program program) {
     Environment& environment = incrementalEnvironment();
     retainedPrograms().push_back(std::make_shared<Program>(std::move(program)));
-    executeProgram(*retainedPrograms().back(), environment);
+
+    try {
+        executeProgram(*retainedPrograms().back(), environment);
+    } catch (const BreakSignal&) {
+        throw std::runtime_error("Runtime error: 'break' used outside a loop.");
+    } catch (const ContinueSignal&) {
+        throw std::runtime_error("Runtime error: 'continue' used outside a loop.");
+    }
 }
 
 void resetInterpreter() {

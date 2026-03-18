@@ -16,6 +16,10 @@ std::string tokenTypeToString(SynTokenType type) {
             return "IN";
         case RETURN:
             return "RETURN";
+        case BREAK:
+            return "BREAK";
+        case CONTINUE:
+            return "CONTINUE";
         case LOOP:
             return "LOOP";
         case IMPORT:

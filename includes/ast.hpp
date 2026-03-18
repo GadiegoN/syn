@@ -226,4 +226,8 @@ struct ReturnStmt : Stmt {
     std::unique_ptr<Expr> expression;
 };
 
+struct BreakStmt : Stmt {};
+
+struct ContinueStmt : Stmt {};
+
 #endif

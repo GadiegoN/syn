@@ -11,6 +11,8 @@ enum SynTokenType {
     FOR,
     IN_TOKEN,
     RETURN,
+    BREAK,
+    CONTINUE,
     LOOP,
     IMPORT,
     AI,

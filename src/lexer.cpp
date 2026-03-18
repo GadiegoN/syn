@@ -37,6 +37,10 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({IN_TOKEN, word});
             } else if (word == "return") {
                 tokens.push_back({RETURN, word});
+            } else if (word == "break") {
+                tokens.push_back({BREAK, word});
+            } else if (word == "continue") {
+                tokens.push_back({CONTINUE, word});
             } else if (word == "loop") {
                 tokens.push_back({LOOP, word});
             } else if (word == "import") {

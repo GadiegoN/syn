@@ -89,6 +89,14 @@ private:
             return parseReturnStatement();
         }
 
+        if (match(BREAK)) {
+            return std::make_unique<BreakStmt>();
+        }
+
+        if (match(CONTINUE)) {
+            return std::make_unique<ContinueStmt>();
+        }
+
         if (match(LOOP)) {
             return parseLoopStatement();
         }
