@@ -49,6 +49,7 @@ constexpr const char* kWriteFileFunctionName = "write_file";
 constexpr const char* kAppendFileFunctionName = "append_file";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
+constexpr const char* kHttpRequestFunctionName = "http_request";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -173,6 +174,11 @@ struct ReturnSignal {
 struct BreakSignal {};
 
 struct ContinueSignal {};
+
+struct HttpResponse {
+    int statusCode = 0;
+    std::string body;
+};
 
 std::string valueToString(const Value& value) {
     if (const auto* stringValue = std::get_if<std::string>(&value)) {
@@ -369,7 +375,7 @@ std::string readHttpResponse(HINTERNET request) {
     return response;
 }
 
-std::string requestHttp(
+HttpResponse requestHttp(
     const std::string& method,
     const std::string& url,
     const std::optional<std::string>& body = std::nullopt,
@@ -468,12 +474,7 @@ std::string requestHttp(
     WinHttpCloseHandle(connection);
     WinHttpCloseHandle(session);
 
-    if (statusCode < 200 || statusCode >= 300) {
-        throw std::runtime_error(
-            "Runtime error: HTTP request failed with status " + std::to_string(statusCode) + ".");
-    }
-
-    return response;
+    return HttpResponse{static_cast<int>(statusCode), response};
 }
 
 std::string requestOllama(
@@ -1089,7 +1090,14 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
-        return requestHttp("GET", url);
+        const HttpResponse response = requestHttp("GET", url);
+
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+            throw std::runtime_error(
+                "Runtime error: HTTP GET failed with status " + std::to_string(response.statusCode) + ".");
+        }
+
+        return response.body;
     }
 
     if (expression.name == kHttpPostFunctionName) {
@@ -1099,7 +1107,30 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
         const std::string body = valueToString(evaluate(*expression.arguments[1], environment));
-        return requestHttp("POST", url, body, "application/json");
+        const HttpResponse response = requestHttp("POST", url, body, "application/json");
+
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+            throw std::runtime_error(
+                "Runtime error: HTTP POST failed with status " + std::to_string(response.statusCode) + ".");
+        }
+
+        return response.body;
+    }
+
+    if (expression.name == kHttpRequestFunctionName) {
+        if (expression.arguments.size() != 3) {
+            throw std::runtime_error("Runtime error: function 'http_request' expected 3 arguments.");
+        }
+
+        const std::string method = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string url = valueToString(evaluate(*expression.arguments[1], environment));
+        const std::string body = valueToString(evaluate(*expression.arguments[2], environment));
+        const HttpResponse response = requestHttp(method, url, body, "application/json");
+
+        ObjectValue result;
+        result["status"] = static_cast<double>(response.statusCode);
+        result["body"] = response.body;
+        return result;
     }
 
     const FunctionStmt* function = environment.getFunction(expression.name);
