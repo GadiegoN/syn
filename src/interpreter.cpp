@@ -33,6 +33,8 @@ struct Value : std::variant<std::string, double, ArrayValue> {
 
 constexpr const char* kAiModuleName = "ai";
 constexpr const char* kDefaultOllamaModel = "llama3.2";
+constexpr const char* kLenFunctionName = "len";
+constexpr const char* kPushFunctionName = "push";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -458,6 +460,7 @@ bool valuesEqual(const Value& left, const Value& right) {
 }
 
 Value evaluate(const Expr& expression, Environment& environment);
+Value& resolveAssignmentTarget(Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
 
 Environment& incrementalEnvironment() {
@@ -619,6 +622,40 @@ Value evaluateUnaryExpression(const UnaryExpr& expression, Environment& environm
 }
 
 Value evaluateCallExpression(const CallExpr& expression, Environment& environment) {
+    if (expression.name == kLenFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'len' expected 1 argument.");
+        }
+
+        Value value = evaluate(*expression.arguments[0], environment);
+
+        if (const auto* stringValue = std::get_if<std::string>(&value)) {
+            return static_cast<double>(stringValue->size());
+        }
+
+        if (const auto* arrayValue = std::get_if<ArrayValue>(&value)) {
+            return static_cast<double>(arrayValue->size());
+        }
+
+        throw std::runtime_error("Runtime error: len expects a string or array.");
+    }
+
+    if (expression.name == kPushFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'push' expected 2 arguments.");
+        }
+
+        Value& target = resolveAssignmentTarget(*expression.arguments[0], environment);
+        auto* arrayValue = std::get_if<ArrayValue>(&target);
+
+        if (arrayValue == nullptr) {
+            throw std::runtime_error("Runtime error: push expects an array target.");
+        }
+
+        arrayValue->push_back(evaluate(*expression.arguments[1], environment));
+        return static_cast<double>(arrayValue->size());
+    }
+
     const FunctionStmt* function = environment.getFunction(expression.name);
 
     if (expression.arguments.size() != function->parameters.size()) {
