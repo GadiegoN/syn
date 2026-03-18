@@ -174,6 +174,16 @@ std::vector<Token> tokenize(const std::string& source) {
         }
 
         if (current == '/') {
+            if (i + 1 < source.size() && source[i + 1] == '/') {
+                i += 2;
+
+                while (i < source.size() && source[i] != '\n') {
+                    i++;
+                }
+
+                continue;
+            }
+
             tokens.push_back({SLASH, "/"});
             i++;
             continue;
