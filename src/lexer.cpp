@@ -31,6 +31,10 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({IF, word});
             } else if (word == "else") {
                 tokens.push_back({ELSE, word});
+            } else if (word == "for") {
+                tokens.push_back({FOR, word});
+            } else if (word == "in") {
+                tokens.push_back({IN_TOKEN, word});
             } else if (word == "return") {
                 tokens.push_back({RETURN, word});
             } else if (word == "loop") {

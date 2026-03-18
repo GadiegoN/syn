@@ -8,6 +8,8 @@ enum SynTokenType {
     FN,
     IF,
     ELSE,
+    FOR,
+    IN_TOKEN,
     RETURN,
     LOOP,
     IMPORT,

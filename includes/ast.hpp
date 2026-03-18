@@ -156,6 +156,17 @@ struct LoopStmt : Stmt {
     Program body;
 };
 
+struct ForStmt : Stmt {
+    ForStmt(std::string iteratorIdentifier, std::unique_ptr<Expr> iterableExpression, Program loopBody)
+        : iterator(std::move(iteratorIdentifier)),
+          iterable(std::move(iterableExpression)),
+          body(std::move(loopBody)) {}
+
+    std::string iterator;
+    std::unique_ptr<Expr> iterable;
+    Program body;
+};
+
 struct ImportStmt : Stmt {
     explicit ImportStmt(std::string moduleIdentifier) : module(std::move(moduleIdentifier)) {}
 

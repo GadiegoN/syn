@@ -459,6 +459,10 @@ bool valuesEqual(const Value& left, const Value& right) {
     return false;
 }
 
+bool hasVariableInCurrentScope(const Environment& environment, const std::string& name) {
+    return environment.variables.find(name) != environment.variables.end();
+}
+
 Value evaluate(const Expr& expression, Environment& environment);
 Value& resolveAssignmentTarget(Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
@@ -849,6 +853,41 @@ void execute(const Stmt& statement, Environment& environment) {
 
         for (int index = 0; index < static_cast<int>(iterations); index++) {
             executeBlock(loopStmt->body, environment);
+        }
+
+        return;
+    }
+
+    if (const auto* forStmt = dynamic_cast<const ForStmt*>(&statement)) {
+        Value iterable = evaluate(*forStmt->iterable, environment);
+        const auto* arrayValue = std::get_if<ArrayValue>(&iterable);
+
+        if (arrayValue == nullptr) {
+            throw std::runtime_error("Runtime error: for expects an array.");
+        }
+
+        const bool hadPreviousValue = hasVariableInCurrentScope(environment, forStmt->iterator);
+        Value previousValue = hadPreviousValue ? environment.variables[forStmt->iterator] : Value(0.0);
+
+        try {
+            for (const Value& item : *arrayValue) {
+                environment.variables[forStmt->iterator] = item;
+                executeBlock(forStmt->body, environment);
+            }
+        } catch (...) {
+            if (hadPreviousValue) {
+                environment.variables[forStmt->iterator] = previousValue;
+            } else {
+                environment.variables.erase(forStmt->iterator);
+            }
+
+            throw;
+        }
+
+        if (hadPreviousValue) {
+            environment.variables[forStmt->iterator] = previousValue;
+        } else {
+            environment.variables.erase(forStmt->iterator);
         }
 
         return;

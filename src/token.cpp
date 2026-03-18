@@ -10,6 +10,10 @@ std::string tokenTypeToString(SynTokenType type) {
             return "IF";
         case ELSE:
             return "ELSE";
+        case FOR:
+            return "FOR";
+        case IN_TOKEN:
+            return "IN";
         case RETURN:
             return "RETURN";
         case LOOP:

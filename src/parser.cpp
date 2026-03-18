@@ -81,6 +81,10 @@ private:
             return parseIfStatement();
         }
 
+        if (match(FOR)) {
+            return parseForStatement();
+        }
+
         if (match(RETURN)) {
             return parseReturnStatement();
         }
@@ -221,6 +225,14 @@ private:
 
     std::unique_ptr<Stmt> parseReturnStatement() {
         return std::make_unique<ReturnStmt>(parseExpression());
+    }
+
+    std::unique_ptr<Stmt> parseForStatement() {
+        const std::string iterator =
+            consume(IDENTIFIER, "Parser error: expected iterator name after for.").value;
+        consume(IN_TOKEN, "Parser error: expected 'in' after for iterator.");
+        std::unique_ptr<Expr> iterable = parseExpression();
+        return std::make_unique<ForStmt>(iterator, std::move(iterable), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseLoopStatement() {
