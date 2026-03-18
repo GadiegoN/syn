@@ -32,7 +32,7 @@ int executeSource(const std::string& source, bool incremental) {
     return 0;
 }
 
-int runFile(const std::string& file) {
+int runFile(const std::string& file, const std::vector<std::string>& arguments) {
     std::ifstream input(file);
 
     if (!input.is_open()) {
@@ -43,12 +43,14 @@ int runFile(const std::string& file) {
     std::stringstream buffer;
     buffer << input.rdbuf();
     setExecutionDirectory(std::filesystem::absolute(file).parent_path().string());
+    setCliArguments(arguments);
     return executeSource(buffer.str(), false);
 }
 
 int runRepl() {
     resetInterpreter();
     setExecutionDirectory(std::filesystem::current_path().string());
+    setCliArguments({});
     std::cout << "syn repl " << kVersion << "\n";
     std::cout << "Type 'exit' to quit.\n";
 
@@ -97,7 +99,13 @@ int main(int argc, char* argv[]) {
             return 1;
         }
 
-        return runFile(argv[2]);
+        std::vector<std::string> arguments;
+
+        for (int index = 3; index < argc; index++) {
+            arguments.emplace_back(argv[index]);
+        }
+
+        return runFile(argv[2], arguments);
     }
 
     if (command == "repl") {

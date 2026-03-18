@@ -53,6 +53,7 @@ constexpr const char* kListDirFunctionName = "list_dir";
 constexpr const char* kMkdirFunctionName = "mkdir";
 constexpr const char* kEnvFunctionName = "env";
 constexpr const char* kCwdFunctionName = "cwd";
+constexpr const char* kArgsFunctionName = "args";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -726,6 +727,11 @@ std::set<std::string>& activeImports() {
     return imports;
 }
 
+std::vector<std::string>& cliArguments() {
+    static std::vector<std::string> arguments;
+    return arguments;
+}
+
 const std::filesystem::path& currentExecutionDirectory() {
     return executionDirectoryStack().back();
 }
@@ -1181,6 +1187,20 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         return currentExecutionDirectory().string();
+    }
+
+    if (expression.name == kArgsFunctionName) {
+        if (!expression.arguments.empty()) {
+            throw std::runtime_error("Runtime error: function 'args' expected 0 arguments.");
+        }
+
+        ArrayValue values;
+
+        for (const std::string& argument : cliArguments()) {
+            values.push_back(argument);
+        }
+
+        return values;
     }
 
     if (expression.name == kHttpGetFunctionName) {
@@ -1692,9 +1712,14 @@ void resetInterpreter() {
     loadedImports().clear();
     activeImports().clear();
     retainedPrograms().clear();
+    cliArguments().clear();
     executionDirectoryStack().assign(1, std::filesystem::current_path());
 }
 
 void setExecutionDirectory(const std::string& directory) {
     executionDirectoryStack().assign(1, std::filesystem::path(directory));
+}
+
+void setCliArguments(const std::vector<std::string>& arguments) {
+    cliArguments() = arguments;
 }
