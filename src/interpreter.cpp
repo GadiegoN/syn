@@ -61,6 +61,7 @@ constexpr const char* kTimeFunctionName = "time";
 constexpr const char* kSleepFunctionName = "sleep";
 constexpr const char* kRandFunctionName = "rand";
 constexpr const char* kRandIntFunctionName = "rand_int";
+constexpr const char* kInputFunctionName = "input";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
@@ -1265,6 +1266,18 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         std::uniform_int_distribution<int> distribution(minimum, maximum);
         return static_cast<double>(distribution(randomEngine()));
+    }
+
+    if (expression.name == kInputFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'input' expected 1 argument.");
+        }
+
+        const std::string prompt = valueToString(evaluate(*expression.arguments[0], environment));
+        std::cout << prompt;
+        std::string line;
+        std::getline(std::cin, line);
+        return line;
     }
 
     if (expression.name == kHttpGetFunctionName) {
