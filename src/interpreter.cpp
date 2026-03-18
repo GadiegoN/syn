@@ -112,6 +112,10 @@ struct Environment {
     }
 };
 
+struct ReturnSignal {
+    Value value;
+};
+
 std::string valueToString(const Value& value) {
     if (const auto* stringValue = std::get_if<std::string>(&value)) {
         return *stringValue;
@@ -394,6 +398,22 @@ double asNumber(const Value& value) {
     throw std::runtime_error("Runtime error: expected a number.");
 }
 
+bool valuesEqual(const Value& left, const Value& right) {
+    if (left.index() != right.index()) {
+        return false;
+    }
+
+    if (const auto* leftString = std::get_if<std::string>(&left)) {
+        return *leftString == std::get<std::string>(right);
+    }
+
+    if (const auto* leftNumber = std::get_if<double>(&left)) {
+        return *leftNumber == std::get<double>(right);
+    }
+
+    return false;
+}
+
 Value evaluate(const Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
 
@@ -420,7 +440,59 @@ Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& enviro
         return valueToString(left) + valueToString(right);
     }
 
+    if (expression.op == "-") {
+        return asNumber(left) - asNumber(right);
+    }
+
+    if (expression.op == "*") {
+        return asNumber(left) * asNumber(right);
+    }
+
+    if (expression.op == "/") {
+        const double divisor = asNumber(right);
+
+        if (divisor == 0.0) {
+            throw std::runtime_error("Runtime error: division by zero.");
+        }
+
+        return asNumber(left) / divisor;
+    }
+
+    if (expression.op == "==") {
+        return valuesEqual(left, right) ? 1.0 : 0.0;
+    }
+
+    if (expression.op == "!=") {
+        return valuesEqual(left, right) ? 0.0 : 1.0;
+    }
+
+    if (expression.op == "<") {
+        return asNumber(left) < asNumber(right) ? 1.0 : 0.0;
+    }
+
+    if (expression.op == "<=") {
+        return asNumber(left) <= asNumber(right) ? 1.0 : 0.0;
+    }
+
+    if (expression.op == ">") {
+        return asNumber(left) > asNumber(right) ? 1.0 : 0.0;
+    }
+
+    if (expression.op == ">=") {
+        return asNumber(left) >= asNumber(right) ? 1.0 : 0.0;
+    }
+
     throw std::runtime_error("Runtime error: unsupported operator '" + expression.op + "'.");
+}
+
+Value evaluateUnaryExpression(const UnaryExpr& expression, Environment& environment) {
+    Value operand = evaluate(*expression.operand, environment);
+
+    if (expression.op == "-") {
+        return -asNumber(operand);
+    }
+
+    throw std::runtime_error("Runtime error: unsupported unary operator '" + expression.op + "'.");
 }
 
 Value evaluateCallExpression(const CallExpr& expression, Environment& environment) {
@@ -435,14 +507,17 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
     Environment localEnvironment(&environment);
 
-    for (std::size_t index = 0; index < function->parameters.size(); index++) {
-        localEnvironment.variables[function->parameters[index]] =
-            evaluate(*expression.arguments[index], environment);
+    try {
+        for (std::size_t index = 0; index < function->parameters.size(); index++) {
+            localEnvironment.variables[function->parameters[index]] =
+                evaluate(*expression.arguments[index], environment);
+        }
+
+        executeBlock(function->body, localEnvironment);
+        return std::string("");
+    } catch (const ReturnSignal& signal) {
+        return signal.value;
     }
-
-    executeBlock(function->body, localEnvironment);
-
-    return std::string("");
 }
 
 Value evaluate(const Expr& expression, Environment& environment) {
@@ -460,6 +535,10 @@ Value evaluate(const Expr& expression, Environment& environment) {
 
     if (const auto* binaryExpr = dynamic_cast<const BinaryExpr*>(&expression)) {
         return evaluateBinaryExpression(*binaryExpr, environment);
+    }
+
+    if (const auto* unaryExpr = dynamic_cast<const UnaryExpr*>(&expression)) {
+        return evaluateUnaryExpression(*unaryExpr, environment);
     }
 
     if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {
@@ -524,6 +603,8 @@ void execute(const Stmt& statement, Environment& environment) {
     if (const auto* ifStmt = dynamic_cast<const IfStmt*>(&statement)) {
         if (isTruthy(evaluate(*ifStmt->condition, environment))) {
             executeBlock(ifStmt->thenBranch, environment);
+        } else {
+            executeBlock(ifStmt->elseBranch, environment);
         }
         return;
     }
@@ -545,6 +626,10 @@ void execute(const Stmt& statement, Environment& environment) {
     if (const auto* printStmt = dynamic_cast<const PrintStmt*>(&statement)) {
         std::cout << valueToString(evaluate(*printStmt->expression, environment)) << "\n";
         return;
+    }
+
+    if (const auto* returnStmt = dynamic_cast<const ReturnStmt*>(&statement)) {
+        throw ReturnSignal{evaluate(*returnStmt->expression, environment)};
     }
 
     if (const auto* expressionStmt = dynamic_cast<const ExpressionStmt*>(&statement)) {

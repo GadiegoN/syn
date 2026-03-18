@@ -29,6 +29,10 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({FN, word});
             } else if (word == "if") {
                 tokens.push_back({IF, word});
+            } else if (word == "else") {
+                tokens.push_back({ELSE, word});
+            } else if (word == "return") {
+                tokens.push_back({RETURN, word});
             } else if (word == "loop") {
                 tokens.push_back({LOOP, word});
             } else if (word == "import") {
@@ -94,7 +98,49 @@ std::vector<Token> tokenize(const std::string& source) {
         }
 
         if (current == '=') {
+            if (i + 1 < source.size() && source[i + 1] == '=') {
+                tokens.push_back({EQUAL_EQUAL, "=="});
+                i += 2;
+                continue;
+            }
+
             tokens.push_back({EQUAL, "="});
+            i++;
+            continue;
+        }
+
+        if (current == '!') {
+            if (i + 1 < source.size() && source[i + 1] == '=') {
+                tokens.push_back({BANG_EQUAL, "!="});
+                i += 2;
+                continue;
+            }
+
+            tokens.push_back({BANG, "!"});
+            i++;
+            continue;
+        }
+
+        if (current == '<') {
+            if (i + 1 < source.size() && source[i + 1] == '=') {
+                tokens.push_back({LESS_EQUAL, "<="});
+                i += 2;
+                continue;
+            }
+
+            tokens.push_back({LESS, "<"});
+            i++;
+            continue;
+        }
+
+        if (current == '>') {
+            if (i + 1 < source.size() && source[i + 1] == '=') {
+                tokens.push_back({GREATER_EQUAL, ">="});
+                i += 2;
+                continue;
+            }
+
+            tokens.push_back({GREATER, ">"});
             i++;
             continue;
         }
@@ -107,6 +153,24 @@ std::vector<Token> tokenize(const std::string& source) {
 
         if (current == '+') {
             tokens.push_back({PLUS, "+"});
+            i++;
+            continue;
+        }
+
+        if (current == '-') {
+            tokens.push_back({MINUS, "-"});
+            i++;
+            continue;
+        }
+
+        if (current == '*') {
+            tokens.push_back({STAR, "*"});
+            i++;
+            continue;
+        }
+
+        if (current == '/') {
+            tokens.push_back({SLASH, "/"});
             i++;
             continue;
         }

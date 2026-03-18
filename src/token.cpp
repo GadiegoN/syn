@@ -8,6 +8,10 @@ std::string tokenTypeToString(TokenType type) {
             return "FN";
         case IF:
             return "IF";
+        case ELSE:
+            return "ELSE";
+        case RETURN:
+            return "RETURN";
         case LOOP:
             return "LOOP";
         case IMPORT:
@@ -32,10 +36,30 @@ std::string tokenTypeToString(TokenType type) {
             return "IDENTIFIER";
         case EQUAL:
             return "EQUAL";
+        case EQUAL_EQUAL:
+            return "EQUAL_EQUAL";
+        case BANG:
+            return "BANG";
+        case BANG_EQUAL:
+            return "BANG_EQUAL";
+        case LESS:
+            return "LESS";
+        case LESS_EQUAL:
+            return "LESS_EQUAL";
+        case GREATER:
+            return "GREATER";
+        case GREATER_EQUAL:
+            return "GREATER_EQUAL";
         case COLON:
             return "COLON";
         case PLUS:
             return "PLUS";
+        case MINUS:
+            return "MINUS";
+        case STAR:
+            return "STAR";
+        case SLASH:
+            return "SLASH";
         case DOT:
             return "DOT";
         case LEFT_PAREN:

@@ -41,6 +41,15 @@ struct BinaryExpr : Expr {
     std::unique_ptr<Expr> right;
 };
 
+struct UnaryExpr : Expr {
+    UnaryExpr(std::string unaryOperator, std::unique_ptr<Expr> operandNode)
+        : op(std::move(unaryOperator)),
+          operand(std::move(operandNode)) {}
+
+    std::string op;
+    std::unique_ptr<Expr> operand;
+};
+
 struct CallExpr : Expr {
     CallExpr(std::string functionIdentifier, std::vector<std::unique_ptr<Expr>> argumentList)
         : name(std::move(functionIdentifier)), arguments(std::move(argumentList)) {}
@@ -103,12 +112,14 @@ struct FunctionStmt : Stmt {
 };
 
 struct IfStmt : Stmt {
-    IfStmt(std::unique_ptr<Expr> conditionNode, Program thenBranchBody)
+    IfStmt(std::unique_ptr<Expr> conditionNode, Program thenBranchBody, Program elseBranchBody)
         : condition(std::move(conditionNode)),
-          thenBranch(std::move(thenBranchBody)) {}
+          thenBranch(std::move(thenBranchBody)),
+          elseBranch(std::move(elseBranchBody)) {}
 
     std::unique_ptr<Expr> condition;
     Program thenBranch;
+    Program elseBranch;
 };
 
 struct LoopStmt : Stmt {
@@ -135,6 +146,13 @@ struct AgentStmt : Stmt {
     std::string name;
     std::string role;
     bool memoryEnabled;
+};
+
+struct ReturnStmt : Stmt {
+    explicit ReturnStmt(std::unique_ptr<Expr> expressionNode)
+        : expression(std::move(expressionNode)) {}
+
+    std::unique_ptr<Expr> expression;
 };
 
 #endif

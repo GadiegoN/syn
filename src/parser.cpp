@@ -81,6 +81,10 @@ private:
             return parseIfStatement();
         }
 
+        if (match(RETURN)) {
+            return parseReturnStatement();
+        }
+
         if (match(LOOP)) {
             return parseLoopStatement();
         }
@@ -103,7 +107,7 @@ private:
     }
 
     std::unique_ptr<Expr> parseExpression() {
-        return parseAddition();
+        return parseComparison();
     }
 
     std::unique_ptr<Stmt> parseFunctionStatement() {
@@ -166,7 +170,18 @@ private:
 
     std::unique_ptr<Stmt> parseIfStatement() {
         std::unique_ptr<Expr> condition = parseExpression();
-        return std::make_unique<IfStmt>(std::move(condition), parseBlock());
+        Program thenBranch = parseBlock();
+        Program elseBranch;
+
+        if (match(ELSE)) {
+            elseBranch = parseBlock();
+        }
+
+        return std::make_unique<IfStmt>(std::move(condition), std::move(thenBranch), std::move(elseBranch));
+    }
+
+    std::unique_ptr<Stmt> parseReturnStatement() {
+        return std::make_unique<ReturnStmt>(parseExpression());
     }
 
     std::unique_ptr<Stmt> parseLoopStatement() {
@@ -202,18 +217,56 @@ private:
         return body;
     }
 
-    std::unique_ptr<Expr> parseAddition() {
-        std::unique_ptr<Expr> expression = parsePrimary();
+    std::unique_ptr<Expr> parseComparison() {
+        std::unique_ptr<Expr> expression = parseAddition();
 
-        while (match(PLUS)) {
+        while (match(EQUAL_EQUAL) || match(BANG_EQUAL) || match(LESS) || match(LESS_EQUAL) ||
+               match(GREATER) || match(GREATER_EQUAL)) {
             std::string op = previous().value;
             expression = std::make_unique<BinaryExpr>(
                 std::move(expression),
                 op,
-                parsePrimary());
+                parseAddition());
         }
 
         return expression;
+    }
+
+    std::unique_ptr<Expr> parseAddition() {
+        std::unique_ptr<Expr> expression = parseMultiplication();
+
+        while (match(PLUS) || match(MINUS)) {
+            std::string op = previous().value;
+            expression = std::make_unique<BinaryExpr>(
+                std::move(expression),
+                op,
+                parseMultiplication());
+        }
+
+        return expression;
+    }
+
+    std::unique_ptr<Expr> parseMultiplication() {
+        std::unique_ptr<Expr> expression = parseUnary();
+
+        while (match(STAR) || match(SLASH)) {
+            std::string op = previous().value;
+            expression = std::make_unique<BinaryExpr>(
+                std::move(expression),
+                op,
+                parseUnary());
+        }
+
+        return expression;
+    }
+
+    std::unique_ptr<Expr> parseUnary() {
+        if (match(MINUS)) {
+            std::string op = previous().value;
+            return std::make_unique<UnaryExpr>(op, parseUnary());
+        }
+
+        return parsePrimary();
     }
 
     std::unique_ptr<Expr> parsePrimary() {
@@ -227,6 +280,14 @@ private:
 
         if (match(NUMBER)) {
             return std::make_unique<NumberExpr>(std::strtod(previous().value.c_str(), nullptr));
+        }
+
+        if (match(TRUE_TOKEN)) {
+            return std::make_unique<NumberExpr>(1.0);
+        }
+
+        if (match(FALSE_TOKEN)) {
+            return std::make_unique<NumberExpr>(0.0);
         }
 
         if (match(IDENTIFIER)) {
