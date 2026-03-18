@@ -1,6 +1,0 @@
-name = "Gadiegon"
-if name {
-  loop 2 {
-    print name
-  }
-}

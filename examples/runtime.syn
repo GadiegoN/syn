@@ -1,0 +1,5 @@
+print args()
+print contains(cwd(), "syn")
+print trim("  hi  ")
+print upper("hello")
+print rand_int(1, 3) >= 1

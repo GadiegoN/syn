@@ -61,6 +61,13 @@ constexpr const char* kExistsFunctionName = "exists";
 constexpr const char* kDeleteFileFunctionName = "delete_file";
 constexpr const char* kListDirFunctionName = "list_dir";
 constexpr const char* kMkdirFunctionName = "mkdir";
+constexpr const char* kIsFileFunctionName = "is_file";
+constexpr const char* kIsDirFunctionName = "is_dir";
+constexpr const char* kCopyFileFunctionName = "copy_file";
+constexpr const char* kMoveFileFunctionName = "move_file";
+constexpr const char* kPathJoinFunctionName = "path_join";
+constexpr const char* kFilenameFunctionName = "filename";
+constexpr const char* kParentDirFunctionName = "parent_dir";
 constexpr const char* kEnvFunctionName = "env";
 constexpr const char* kCwdFunctionName = "cwd";
 constexpr const char* kArgsFunctionName = "args";
@@ -1328,6 +1335,77 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
 
         const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
         return std::filesystem::create_directories(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kIsFileFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'is_file' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::is_regular_file(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kIsDirFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'is_dir' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::is_directory(resolvePath(rawPath)) ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kCopyFileFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'copy_file' expected 2 arguments.");
+        }
+
+        const std::string from = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string to = valueToString(evaluate(*expression.arguments[1], environment));
+        std::filesystem::copy_file(
+            resolvePath(from),
+            resolvePath(to),
+            std::filesystem::copy_options::overwrite_existing);
+        return 1.0;
+    }
+
+    if (expression.name == kMoveFileFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'move_file' expected 2 arguments.");
+        }
+
+        const std::string from = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string to = valueToString(evaluate(*expression.arguments[1], environment));
+        std::filesystem::rename(resolvePath(from), resolvePath(to));
+        return 1.0;
+    }
+
+    if (expression.name == kPathJoinFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'path_join' expected 2 arguments.");
+        }
+
+        const std::string left = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string right = valueToString(evaluate(*expression.arguments[1], environment));
+        return (std::filesystem::path(left) / right).string();
+    }
+
+    if (expression.name == kFilenameFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'filename' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::path(rawPath).filename().string();
+    }
+
+    if (expression.name == kParentDirFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'parent_dir' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        return std::filesystem::path(rawPath).parent_path().string();
     }
 
     if (expression.name == kEnvFunctionName) {

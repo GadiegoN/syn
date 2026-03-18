@@ -1,5 +1,0 @@
-fn greet(nome) {
-  print "Olá " + nome
-}
-
-greet("Dev")

@@ -1,0 +1,3 @@
+response = http_request("GET", "https://httpbin.org/get", "")
+print response.status
+print contains(response.body, "httpbin.org")

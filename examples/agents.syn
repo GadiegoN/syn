@@ -1,0 +1,12 @@
+import ai
+
+agent professor {
+  role: "professor de fisica"
+  memory true
+  model: "llama3.2:1b"
+  temperature: 0.2
+}
+
+professor.remember("O aluno prefere respostas curtas.")
+print professor.history()
+print professor.ask("Explique entropia em uma frase.")

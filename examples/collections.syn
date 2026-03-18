@@ -1,0 +1,13 @@
+person = {
+  name: "Ana",
+  city: "Recife"
+}
+
+print person.name
+person.city = "Sao Paulo"
+print person
+
+parts = split("a,b,c", ",")
+print parts
+print join(parts, "-")
+print replace("banana", "na", "123")

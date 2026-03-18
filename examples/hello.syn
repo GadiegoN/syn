@@ -1,1 +1,10 @@
-print "Hello world"
+print "hello from syn"
+
+nums = [1, 2, 3, 4]
+sum = 0
+
+for n in nums {
+  sum = sum + n
+}
+
+print sum

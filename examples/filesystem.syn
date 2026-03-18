@@ -1,0 +1,13 @@
+base = "tmp_demo"
+mkdir(base)
+
+file = path_join(base, "note.txt")
+write_file(file, "line 1")
+append_file(file, "\nline 2")
+
+print is_dir(base)
+print is_file(file)
+print filename(file)
+print parent_dir(file)
+print read_file(file)
+print list_dir(base)
