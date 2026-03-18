@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
 #include <cstdlib>
 #include <cctype>
 #include <iomanip>
@@ -79,6 +80,8 @@ constexpr const char* kInputFunctionName = "input";
 constexpr const char* kHttpGetFunctionName = "http_get";
 constexpr const char* kHttpPostFunctionName = "http_post";
 constexpr const char* kHttpRequestFunctionName = "http_request";
+constexpr const char* kExecFunctionName = "exec";
+constexpr const char* kRunFunctionName = "run";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -404,11 +407,16 @@ std::string readHttpResponse(HINTERNET request) {
     return response;
 }
 
+std::wstring buildHttpHeaders(
+    const std::optional<std::string>& contentType,
+    const std::optional<ObjectValue>& headersObject);
+
 HttpResponse requestHttp(
     const std::string& method,
     const std::string& url,
     const std::optional<std::string>& body = std::nullopt,
-    const std::optional<std::string>& contentType = std::nullopt) {
+    const std::optional<std::string>& contentType = std::nullopt,
+    const std::optional<ObjectValue>& headersObject = std::nullopt) {
     const std::wstring wideUrl = wideFromUtf8(url);
 
     URL_COMPONENTS components{};
@@ -464,11 +472,7 @@ HttpResponse requestHttp(
         throw std::runtime_error("Runtime error: failed to create HTTP request.");
     }
 
-    std::wstring headers;
-
-    if (contentType.has_value()) {
-        headers = L"Content-Type: " + wideFromUtf8(*contentType) + L"\r\n";
-    }
+    const std::wstring headers = buildHttpHeaders(contentType, headersObject);
 
     const std::string payload = body.value_or("");
     const BOOL sent = WinHttpSendRequest(
@@ -758,6 +762,24 @@ std::string upperString(std::string input) {
     return input;
 }
 
+std::wstring buildHttpHeaders(
+    const std::optional<std::string>& contentType,
+    const std::optional<ObjectValue>& headersObject) {
+    std::wstring headers;
+
+    if (contentType.has_value()) {
+        headers += L"Content-Type: " + wideFromUtf8(*contentType) + L"\r\n";
+    }
+
+    if (headersObject.has_value()) {
+        for (const auto& [name, value] : *headersObject) {
+            headers += wideFromUtf8(name) + L": " + wideFromUtf8(valueToString(value)) + L"\r\n";
+        }
+    }
+
+    return headers;
+}
+
 Environment& incrementalEnvironment() {
     static Environment environment;
     return environment;
@@ -850,6 +872,34 @@ std::vector<std::string> splitLines(const std::string& content) {
     }
 
     return lines;
+}
+
+std::string executeCommandCapture(const std::string& command) {
+    FILE* pipe = _popen(command.c_str(), "r");
+
+    if (pipe == nullptr) {
+        throw std::runtime_error("Runtime error: failed to execute command.");
+    }
+
+    std::string output;
+    char buffer[256];
+
+    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        output += buffer;
+    }
+
+    const int exitCode = _pclose(pipe);
+
+    if (exitCode != 0) {
+        throw std::runtime_error(
+            "Runtime error: command failed with exit code " + std::to_string(exitCode) + ".");
+    }
+
+    return output;
+}
+
+double executeCommandStatus(const std::string& command) {
+    return static_cast<double>(std::system(command.c_str()));
 }
 
 void executeProgram(const Program& program, Environment& environment) {
@@ -1538,19 +1588,51 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
     }
 
     if (expression.name == kHttpRequestFunctionName) {
-        if (expression.arguments.size() != 3) {
-            throw std::runtime_error("Runtime error: function 'http_request' expected 3 arguments.");
+        if (expression.arguments.size() != 3 && expression.arguments.size() != 4) {
+            throw std::runtime_error("Runtime error: function 'http_request' expected 3 or 4 arguments.");
         }
 
         const std::string method = valueToString(evaluate(*expression.arguments[0], environment));
         const std::string url = valueToString(evaluate(*expression.arguments[1], environment));
         const std::string body = valueToString(evaluate(*expression.arguments[2], environment));
-        const HttpResponse response = requestHttp(method, url, body, "application/json");
+        std::optional<ObjectValue> headers;
+
+        if (expression.arguments.size() == 4) {
+            Value headersValue = evaluate(*expression.arguments[3], environment);
+            const auto* objectValue = std::get_if<ObjectValue>(&headersValue);
+
+            if (objectValue == nullptr) {
+                throw std::runtime_error(
+                    "Runtime error: http_request headers must be an object.");
+            }
+
+            headers = *objectValue;
+        }
+
+        const HttpResponse response = requestHttp(method, url, body, "application/json", headers);
 
         ObjectValue result;
         result["status"] = static_cast<double>(response.statusCode);
         result["body"] = response.body;
         return result;
+    }
+
+    if (expression.name == kExecFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'exec' expected 1 argument.");
+        }
+
+        const std::string command = valueToString(evaluate(*expression.arguments[0], environment));
+        return executeCommandCapture(command);
+    }
+
+    if (expression.name == kRunFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'run' expected 1 argument.");
+        }
+
+        const std::string command = valueToString(evaluate(*expression.arguments[0], environment));
+        return executeCommandStatus(command);
     }
 
     const FunctionStmt* function = environment.getFunction(expression.name);
