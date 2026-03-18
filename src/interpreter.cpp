@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <cctype>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -47,6 +48,12 @@ constexpr const char* kNumFunctionName = "num";
 constexpr const char* kContainsFunctionName = "contains";
 constexpr const char* kStartsWithFunctionName = "starts_with";
 constexpr const char* kEndsWithFunctionName = "ends_with";
+constexpr const char* kSplitFunctionName = "split";
+constexpr const char* kJoinFunctionName = "join";
+constexpr const char* kReplaceFunctionName = "replace";
+constexpr const char* kTrimFunctionName = "trim";
+constexpr const char* kLowerFunctionName = "lower";
+constexpr const char* kUpperFunctionName = "upper";
 constexpr const char* kReadFileFunctionName = "read_file";
 constexpr const char* kWriteFileFunctionName = "write_file";
 constexpr const char* kAppendFileFunctionName = "append_file";
@@ -710,6 +717,40 @@ std::string asObjectKey(const Value& value) {
     throw std::runtime_error("Runtime error: object index must be a string.");
 }
 
+std::string trimString(const std::string& input) {
+    std::size_t start = 0;
+
+    while (start < input.size() &&
+           std::isspace(static_cast<unsigned char>(input[start]))) {
+        start++;
+    }
+
+    std::size_t end = input.size();
+
+    while (end > start &&
+           std::isspace(static_cast<unsigned char>(input[end - 1]))) {
+        end--;
+    }
+
+    return input.substr(start, end - start);
+}
+
+std::string lowerString(std::string input) {
+    for (char& ch : input) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+
+    return input;
+}
+
+std::string upperString(std::string input) {
+    for (char& ch : input) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+
+    return input;
+}
+
 Environment& incrementalEnvironment() {
     static Environment environment;
     return environment;
@@ -1101,6 +1142,111 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         return text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0 ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kSplitFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'split' expected 2 arguments.");
+        }
+
+        const std::string text = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string separator = valueToString(evaluate(*expression.arguments[1], environment));
+
+        if (separator.empty()) {
+            throw std::runtime_error("Runtime error: split separator cannot be empty.");
+        }
+
+        ArrayValue parts;
+        std::size_t start = 0;
+
+        while (true) {
+            const std::size_t found = text.find(separator, start);
+
+            if (found == std::string::npos) {
+                parts.push_back(text.substr(start));
+                break;
+            }
+
+            parts.push_back(text.substr(start, found - start));
+            start = found + separator.size();
+        }
+
+        return parts;
+    }
+
+    if (expression.name == kJoinFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'join' expected 2 arguments.");
+        }
+
+        Value value = evaluate(*expression.arguments[0], environment);
+        const auto* arrayValue = std::get_if<ArrayValue>(&value);
+
+        if (arrayValue == nullptr) {
+            throw std::runtime_error("Runtime error: join expects an array as first argument.");
+        }
+
+        const std::string separator = valueToString(evaluate(*expression.arguments[1], environment));
+        std::string result;
+
+        for (std::size_t index = 0; index < arrayValue->size(); index++) {
+            if (index > 0) {
+                result += separator;
+            }
+
+            result += valueToString((*arrayValue)[index]);
+        }
+
+        return result;
+    }
+
+    if (expression.name == kReplaceFunctionName) {
+        if (expression.arguments.size() != 3) {
+            throw std::runtime_error("Runtime error: function 'replace' expected 3 arguments.");
+        }
+
+        const std::string text = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string search = valueToString(evaluate(*expression.arguments[1], environment));
+        const std::string replacement =
+            valueToString(evaluate(*expression.arguments[2], environment));
+
+        if (search.empty()) {
+            throw std::runtime_error("Runtime error: replace search cannot be empty.");
+        }
+
+        std::string result = text;
+        std::size_t position = 0;
+
+        while ((position = result.find(search, position)) != std::string::npos) {
+            result.replace(position, search.size(), replacement);
+            position += replacement.size();
+        }
+
+        return result;
+    }
+
+    if (expression.name == kTrimFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'trim' expected 1 argument.");
+        }
+
+        return trimString(valueToString(evaluate(*expression.arguments[0], environment)));
+    }
+
+    if (expression.name == kLowerFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'lower' expected 1 argument.");
+        }
+
+        return lowerString(valueToString(evaluate(*expression.arguments[0], environment)));
+    }
+
+    if (expression.name == kUpperFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'upper' expected 1 argument.");
+        }
+
+        return upperString(valueToString(evaluate(*expression.arguments[0], environment)));
     }
 
     if (expression.name == kReadFileFunctionName) {
