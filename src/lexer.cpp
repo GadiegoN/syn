@@ -73,6 +73,34 @@ std::vector<Token> tokenize(const std::string& source) {
             std::string value;
 
             while (i < source.size() && source[i] != '"') {
+                if (source[i] == '\\' && i + 1 < source.size()) {
+                    i++;
+
+                    switch (source[i]) {
+                        case 'n':
+                            value += '\n';
+                            break;
+                        case 'r':
+                            value += '\r';
+                            break;
+                        case 't':
+                            value += '\t';
+                            break;
+                        case '"':
+                            value += '"';
+                            break;
+                        case '\\':
+                            value += '\\';
+                            break;
+                        default:
+                            value += source[i];
+                            break;
+                    }
+
+                    i++;
+                    continue;
+                }
+
                 value += source[i];
                 i++;
             }

@@ -44,6 +44,9 @@ constexpr const char* kNumFunctionName = "num";
 constexpr const char* kContainsFunctionName = "contains";
 constexpr const char* kStartsWithFunctionName = "starts_with";
 constexpr const char* kEndsWithFunctionName = "ends_with";
+constexpr const char* kReadFileFunctionName = "read_file";
+constexpr const char* kWriteFileFunctionName = "write_file";
+constexpr const char* kAppendFileFunctionName = "append_file";
 constexpr wchar_t kOllamaHost[] = L"localhost";
 constexpr INTERNET_PORT kOllamaPort = 11434;
 constexpr wchar_t kOllamaPath[] = L"/api/generate";
@@ -598,6 +601,16 @@ const std::filesystem::path& currentExecutionDirectory() {
     return executionDirectoryStack().back();
 }
 
+std::filesystem::path resolvePath(const std::string& rawPath) {
+    const std::filesystem::path path(rawPath);
+
+    if (path.is_absolute()) {
+        return path;
+    }
+
+    return currentExecutionDirectory() / path;
+}
+
 void executeProgram(const Program& program, Environment& environment) {
     for (const auto& statement : program) {
         execute(*statement, environment);
@@ -895,6 +908,57 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
         }
 
         return text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0 ? 1.0 : 0.0;
+    }
+
+    if (expression.name == kReadFileFunctionName) {
+        if (expression.arguments.size() != 1) {
+            throw std::runtime_error("Runtime error: function 'read_file' expected 1 argument.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        std::ifstream input(resolvePath(rawPath), std::ios::binary);
+
+        if (!input.is_open()) {
+            throw std::runtime_error("Runtime error: could not open file '" + rawPath + "'.");
+        }
+
+        std::stringstream buffer;
+        buffer << input.rdbuf();
+        return buffer.str();
+    }
+
+    if (expression.name == kWriteFileFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'write_file' expected 2 arguments.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
+        std::ofstream output(resolvePath(rawPath), std::ios::binary | std::ios::trunc);
+
+        if (!output.is_open()) {
+            throw std::runtime_error("Runtime error: could not write file '" + rawPath + "'.");
+        }
+
+        output << content;
+        return static_cast<double>(content.size());
+    }
+
+    if (expression.name == kAppendFileFunctionName) {
+        if (expression.arguments.size() != 2) {
+            throw std::runtime_error("Runtime error: function 'append_file' expected 2 arguments.");
+        }
+
+        const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+        const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
+        std::ofstream output(resolvePath(rawPath), std::ios::binary | std::ios::app);
+
+        if (!output.is_open()) {
+            throw std::runtime_error("Runtime error: could not append file '" + rawPath + "'.");
+        }
+
+        output << content;
+        return static_cast<double>(content.size());
     }
 
     const FunctionStmt* function = environment.getFunction(expression.name);
