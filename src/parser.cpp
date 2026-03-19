@@ -23,6 +23,10 @@ private:
     const std::vector<Token>& tokens;
     std::size_t current = 0;
 
+    std::string formatTokenLocation(const Token& token) const {
+        return "line " + std::to_string(token.line) + ", column " + std::to_string(token.column);
+    }
+
     bool isAtEnd() const {
         return peek().kind == EOF_TOKEN;
     }
@@ -66,7 +70,7 @@ private:
         }
 
         throw std::runtime_error(
-            message + " Got " + tokenTypeToString(peek().kind) + ".");
+            message + " Got " + tokenTypeToString(peek().kind) + " at " + formatTokenLocation(peek()) + ".");
     }
 
     std::unique_ptr<Stmt> parseStatement() {
@@ -368,7 +372,8 @@ private:
 
         while (!match(RIGHT_BRACE)) {
             if (isAtEnd()) {
-                throw std::runtime_error("Parser error: expected '}' after block.");
+                throw std::runtime_error(
+                    "Parser error: expected '}' after block at " + formatTokenLocation(peek()) + ".");
             }
 
             body.push_back(parseStatement());
@@ -499,7 +504,8 @@ private:
             return parsePostfix(std::move(expression));
         }
 
-        throw std::runtime_error("Parser error: expected an expression.");
+        throw std::runtime_error(
+            "Parser error at " + formatTokenLocation(peek()) + ": expected an expression.");
     }
 
     std::unique_ptr<Expr> parseAssignmentTarget() {
@@ -586,7 +592,8 @@ private:
             return previous().value;
         }
 
-        throw std::runtime_error("Parser error: expected member name after '.'.");
+            throw std::runtime_error(
+                "Parser error at " + formatTokenLocation(peek()) + ": expected member name after '.'.");
     }
 };
 

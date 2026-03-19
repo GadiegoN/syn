@@ -55,6 +55,8 @@ enum SynTokenType {
 struct Token {
     SynTokenType kind;
     std::string value;
+    int line;
+    int column;
 };
 
 std::string tokenTypeToString(SynTokenType type);

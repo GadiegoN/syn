@@ -1,18 +1,53 @@
 #include "lexer.hpp"
 
 #include <cctype>
+#include <stdexcept>
+
+namespace {
+
+std::string formatLocation(int line, int column) {
+    return "line " + std::to_string(line) + ", column " + std::to_string(column);
+}
+
+}  // namespace
 
 std::vector<Token> tokenize(const std::string& source) {
     std::vector<Token> tokens;
     std::size_t i = 0;
+    int line = 1;
+    int column = 1;
+
+    const auto pushToken = [&](SynTokenType kind, const std::string& value, int tokenLine, int tokenColumn) {
+        tokens.push_back({kind, value, tokenLine, tokenColumn});
+    };
+
+    const auto advance = [&](std::size_t count = 1) {
+        for (std::size_t step = 0; step < count; step++) {
+            if (i >= source.size()) {
+                return;
+            }
+
+            if (source[i] == '\n') {
+                line++;
+                column = 1;
+            } else {
+                column++;
+            }
+
+            i++;
+        }
+    };
 
     while (i < source.size()) {
         char current = source[i];
 
         if (std::isspace(static_cast<unsigned char>(current))) {
-            i++;
+            advance();
             continue;
         }
+
+        const int tokenLine = line;
+        const int tokenColumn = column;
 
         if (std::isalpha(static_cast<unsigned char>(current)) || current == '_') {
             std::string word;
@@ -20,63 +55,70 @@ std::vector<Token> tokenize(const std::string& source) {
             while (i < source.size() &&
                    (std::isalnum(static_cast<unsigned char>(source[i])) || source[i] == '_')) {
                 word += source[i];
-                i++;
+                advance();
             }
 
             if (word == "print") {
-                tokens.push_back({PRINT, word});
+                pushToken(PRINT, word, tokenLine, tokenColumn);
             } else if (word == "fn") {
-                tokens.push_back({FN, word});
+                pushToken(FN, word, tokenLine, tokenColumn);
             } else if (word == "if") {
-                tokens.push_back({IF, word});
+                pushToken(IF, word, tokenLine, tokenColumn);
             } else if (word == "else") {
-                tokens.push_back({ELSE, word});
+                pushToken(ELSE, word, tokenLine, tokenColumn);
             } else if (word == "while") {
-                tokens.push_back({WHILE, word});
+                pushToken(WHILE, word, tokenLine, tokenColumn);
             } else if (word == "for") {
-                tokens.push_back({FOR, word});
+                pushToken(FOR, word, tokenLine, tokenColumn);
             } else if (word == "in") {
-                tokens.push_back({IN_TOKEN, word});
+                pushToken(IN_TOKEN, word, tokenLine, tokenColumn);
             } else if (word == "return") {
-                tokens.push_back({RETURN, word});
+                pushToken(RETURN, word, tokenLine, tokenColumn);
             } else if (word == "break") {
-                tokens.push_back({BREAK, word});
+                pushToken(BREAK, word, tokenLine, tokenColumn);
             } else if (word == "continue") {
-                tokens.push_back({CONTINUE, word});
+                pushToken(CONTINUE, word, tokenLine, tokenColumn);
             } else if (word == "loop") {
-                tokens.push_back({LOOP, word});
+                pushToken(LOOP, word, tokenLine, tokenColumn);
             } else if (word == "import") {
-                tokens.push_back({IMPORT, word});
+                pushToken(IMPORT, word, tokenLine, tokenColumn);
             } else if (word == "ai") {
-                tokens.push_back({AI, word});
+                pushToken(AI, word, tokenLine, tokenColumn);
             } else if (word == "agent") {
-                tokens.push_back({AGENT, word});
+                pushToken(AGENT, word, tokenLine, tokenColumn);
             } else if (word == "role") {
-                tokens.push_back({ROLE, word});
+                pushToken(ROLE, word, tokenLine, tokenColumn);
             } else if (word == "memory") {
-                tokens.push_back({MEMORY, word});
+                pushToken(MEMORY, word, tokenLine, tokenColumn);
             } else if (word == "and") {
-                tokens.push_back({AND, word});
+                pushToken(AND, word, tokenLine, tokenColumn);
             } else if (word == "or") {
-                tokens.push_back({OR, word});
+                pushToken(OR, word, tokenLine, tokenColumn);
             } else if (word == "true") {
-                tokens.push_back({TRUE_TOKEN, word});
+                pushToken(TRUE_TOKEN, word, tokenLine, tokenColumn);
             } else if (word == "false") {
-                tokens.push_back({FALSE_TOKEN, word});
+                pushToken(FALSE_TOKEN, word, tokenLine, tokenColumn);
             } else {
-                tokens.push_back({IDENTIFIER, word});
+                pushToken(IDENTIFIER, word, tokenLine, tokenColumn);
             }
 
             continue;
         }
 
         if (current == '"') {
-            i++;
+            advance();
             std::string value;
+            bool terminated = false;
 
-            while (i < source.size() && source[i] != '"') {
+            while (i < source.size()) {
+                if (source[i] == '"') {
+                    advance();
+                    terminated = true;
+                    break;
+                }
+
                 if (source[i] == '\\' && i + 1 < source.size()) {
-                    i++;
+                    advance();
 
                     switch (source[i]) {
                         case 'n':
@@ -99,19 +141,21 @@ std::vector<Token> tokenize(const std::string& source) {
                             break;
                     }
 
-                    i++;
+                    advance();
                     continue;
                 }
 
                 value += source[i];
-                i++;
+                advance();
             }
 
-            if (i < source.size() && source[i] == '"') {
-                i++;
+            if (!terminated) {
+                throw std::runtime_error(
+                    "Lexer error at " + formatLocation(tokenLine, tokenColumn) +
+                    ": unterminated string.");
             }
 
-            tokens.push_back({STRING, value});
+            pushToken(STRING, value, tokenLine, tokenColumn);
             continue;
         }
 
@@ -121,169 +165,171 @@ std::vector<Token> tokenize(const std::string& source) {
             while (i < source.size() &&
                    std::isdigit(static_cast<unsigned char>(source[i]))) {
                 number += source[i];
-                i++;
+                advance();
             }
 
             if (i < source.size() && source[i] == '.') {
                 number += source[i];
-                i++;
+                advance();
 
                 while (i < source.size() &&
                        std::isdigit(static_cast<unsigned char>(source[i]))) {
                     number += source[i];
-                    i++;
+                    advance();
                 }
             }
 
-            tokens.push_back({NUMBER, number});
+            pushToken(NUMBER, number, tokenLine, tokenColumn);
             continue;
         }
 
         if (current == '=') {
             if (i + 1 < source.size() && source[i + 1] == '=') {
-                tokens.push_back({EQUAL_EQUAL, "=="});
-                i += 2;
+                pushToken(EQUAL_EQUAL, "==", tokenLine, tokenColumn);
+                advance(2);
                 continue;
             }
 
-            tokens.push_back({EQUAL, "="});
-            i++;
+            pushToken(EQUAL, "=", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '!') {
             if (i + 1 < source.size() && source[i + 1] == '=') {
-                tokens.push_back({BANG_EQUAL, "!="});
-                i += 2;
+                pushToken(BANG_EQUAL, "!=", tokenLine, tokenColumn);
+                advance(2);
                 continue;
             }
 
-            tokens.push_back({BANG, "!"});
-            i++;
+            pushToken(BANG, "!", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '<') {
             if (i + 1 < source.size() && source[i + 1] == '=') {
-                tokens.push_back({LESS_EQUAL, "<="});
-                i += 2;
+                pushToken(LESS_EQUAL, "<=", tokenLine, tokenColumn);
+                advance(2);
                 continue;
             }
 
-            tokens.push_back({LESS, "<"});
-            i++;
+            pushToken(LESS, "<", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '>') {
             if (i + 1 < source.size() && source[i + 1] == '=') {
-                tokens.push_back({GREATER_EQUAL, ">="});
-                i += 2;
+                pushToken(GREATER_EQUAL, ">=", tokenLine, tokenColumn);
+                advance(2);
                 continue;
             }
 
-            tokens.push_back({GREATER, ">"});
-            i++;
+            pushToken(GREATER, ">", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == ':') {
-            tokens.push_back({COLON, ":"});
-            i++;
+            pushToken(COLON, ":", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '+') {
-            tokens.push_back({PLUS, "+"});
-            i++;
+            pushToken(PLUS, "+", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '-') {
-            tokens.push_back({MINUS, "-"});
-            i++;
+            pushToken(MINUS, "-", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '*') {
-            tokens.push_back({STAR, "*"});
-            i++;
+            pushToken(STAR, "*", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '/') {
             if (i + 1 < source.size() && source[i + 1] == '/') {
-                i += 2;
+                advance(2);
 
                 while (i < source.size() && source[i] != '\n') {
-                    i++;
+                    advance();
                 }
 
                 continue;
             }
 
-            tokens.push_back({SLASH, "/"});
-            i++;
+            pushToken(SLASH, "/", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '%') {
-            tokens.push_back({PERCENT, "%"});
-            i++;
+            pushToken(PERCENT, "%", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '.') {
-            tokens.push_back({DOT, "."});
-            i++;
+            pushToken(DOT, ".", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '(') {
-            tokens.push_back({LEFT_PAREN, "("});
-            i++;
+            pushToken(LEFT_PAREN, "(", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == ')') {
-            tokens.push_back({RIGHT_PAREN, ")"});
-            i++;
+            pushToken(RIGHT_PAREN, ")", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '{') {
-            tokens.push_back({LEFT_BRACE, "{"});
-            i++;
+            pushToken(LEFT_BRACE, "{", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '}') {
-            tokens.push_back({RIGHT_BRACE, "}"});
-            i++;
+            pushToken(RIGHT_BRACE, "}", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == '[') {
-            tokens.push_back({LEFT_BRACKET, "["});
-            i++;
+            pushToken(LEFT_BRACKET, "[", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == ']') {
-            tokens.push_back({RIGHT_BRACKET, "]"});
-            i++;
+            pushToken(RIGHT_BRACKET, "]", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
         if (current == ',') {
-            tokens.push_back({COMMA, ","});
-            i++;
+            pushToken(COMMA, ",", tokenLine, tokenColumn);
+            advance();
             continue;
         }
 
-        i++;
+        throw std::runtime_error(
+            "Lexer error at " + formatLocation(tokenLine, tokenColumn) +
+            ": unexpected character '" + std::string(1, current) + "'.");
     }
 
-    tokens.push_back({EOF_TOKEN, ""});
+    pushToken(EOF_TOKEN, "", line, column);
     return tokens;
 }

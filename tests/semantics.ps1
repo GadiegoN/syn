@@ -117,7 +117,17 @@ if 1 {
 '@ | Set-Content $parserFailScript
 
 $parserFail = Run-SynFail $parserFailScript
-Assert-Contains "parser-error" $parserFail "Parser error: expected '}' after block."
+Assert-Contains "parser-error" $parserFail "Parser error: expected '}' after block at"
+Assert-Contains "parser-error-location" $parserFail "line"
+Assert-Contains "parser-error-column" $parserFail "column"
+
+$lexerFailScript = Join-Path $tmpDir "lexer_fail.syn"
+@'
+print @
+'@ | Set-Content $lexerFailScript
+
+$lexerFail = Run-SynFail $lexerFailScript
+Assert-Contains "lexer-error" $lexerFail "Lexer error at line 1, column 7"
 
 $runtimeFailScript = Join-Path $tmpDir "runtime_fail.syn"
 @'
@@ -128,6 +138,6 @@ $runtimeFail = Run-SynFail $runtimeFailScript
 Assert-Contains "runtime-error" $runtimeFail "Runtime error:"
 
 Remove-Item (Join-Path $repoRoot "tests\tmp\agent_root") -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item $whileScript,$moduloScript,$toolScript,$parserFailScript,$runtimeFailScript -Force -ErrorAction SilentlyContinue
+Remove-Item $whileScript,$moduloScript,$toolScript,$parserFailScript,$lexerFailScript,$runtimeFailScript -Force -ErrorAction SilentlyContinue
 
 Write-Host "All semantics tests passed."
