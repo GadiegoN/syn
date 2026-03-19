@@ -1,8 +1,17 @@
 # syn
 
-`syn` e uma linguagem interpretada experimental com foco em integracao com IA e agentes.
+`syn` is an experimental interpreted language built in C++ with a strong focus on local AI, agents, and automation.
 
-O projeto implementa um pipeline classico:
+The project started as a small language pipeline and has grown into a usable scripting runtime with:
+
+- lexer, parser, AST, and interpreter
+- CLI with `run`, `repl`, and `version`
+- functions, control flow, collections, objects, modules, and comments
+- local AI calls through Ollama
+- configurable agents with memory and tool access
+- standard library for strings, filesystem, HTTP, environment, process execution, time, randomness, and input
+
+## Pipeline
 
 ```text
 source file
@@ -13,189 +22,334 @@ source file
   -> output
 ```
 
-Hoje o runtime ja executa scripts `.syn`, suporta fluxo basico de linguagem e integra com Ollama local para chamadas de IA e agentes com memoria.
-
----
-
-# Estado atual
-
-Comandos disponiveis:
+## Current Commands
 
 ```text
-syn run <file.syn>
+syn run <file.syn> [args...]
 syn repl
 syn version
 ```
 
-Recursos ja implementados:
+## Language Features
 
-1. `print`
-2. variaveis
-3. funcoes
-4. `if`
-5. `loop`
-6. `import ai`
-7. `ai "prompt"`
-8. `agent ... { role: "...", memory true }`
-9. `agente.ask("...")`
+Core language:
 
-Exemplos de sintaxe:
+- `print`
+- variables
+- functions with `return`
+- `if / else`
+- `loop`
+- `for ... in ...`
+- `break` / `continue`
+- arithmetic, comparison, and logical operators
+- line comments with `//`
+
+Data types:
+
+- strings
+- numbers
+- arrays
+- objects
+
+Modules:
+
+- `import module_name`
+- relative `.syn` module loading
+
+AI and agents:
+
+- `import ai`
+- `ai "prompt"`
+- `agent { ... }`
+- agent memory
+- agent tools
+- Ollama integration
+
+## Syntax Examples
+
+Hello:
 
 ```syn
-print "Ola mundo"
+print "hello from syn"
 ```
 
-```syn
-name = "Gadiegon"
-print name
-```
+Functions:
 
 ```syn
-fn greet(nome) {
-  print "Ola " + nome
+fn greet(name) {
+  return "Hello " + name
 }
 
-greet("Dev")
+print greet("Dev")
 ```
 
+Collections:
+
 ```syn
-loop 3 {
-  print "oi"
+person = {
+  name: "Ana",
+  city: "Recife"
 }
+
+print person.name
+person.city = "Sao Paulo"
+print person
 ```
+
+Loops:
+
+```syn
+nums = [1, 2, 3, 4]
+sum = 0
+
+for n in nums {
+  if n == 3 {
+    continue
+  }
+
+  sum = sum + n
+}
+
+print sum
+```
+
+Modules:
+
+```syn
+import module_math
+
+print square(5)
+print cube(3)
+```
+
+Direct AI:
 
 ```syn
 import ai
-print ai "Explique fusao nuclear em termos simples"
+print ai "Explain entropy in one sentence."
 ```
+
+Agents:
 
 ```syn
 import ai
 
-agent pesquisador {
-  role: "cientista"
+agent professor {
+  role: "physics teacher"
+  goal: "explain clearly"
   memory true
+  model: "llama3.2:1b"
+  temperature: 0.2
+  tools: ["http", "fs", "process"]
 }
 
-print pesquisador.ask("Explique entropia em uma frase")
+print professor.ask("Explain entropy in one short sentence.")
 ```
 
----
+## Agent Capabilities
 
-# Estrutura
+Supported agent fields:
 
-```text
-syn/
-|-- src/
-|-- includes/
-|-- examples/
-|-- CMakeLists.txt
-`-- README.md
+- `role: "..."` required
+- `goal: "..."` optional
+- `memory true|false`
+- `model: "..."` optional
+- `temperature: <number>`
+- `tools: ["fs", "http", "process"]`
+
+Supported agent methods:
+
+- `agent.ask(prompt)`
+- `agent.remember(text)`
+- `agent.history()`
+- `agent.clear()`
+- `agent.save(path)`
+- `agent.load(path)`
+- `agent.tools()`
+- `agent.http_get(url)`
+- `agent.http_request(method, url, body, headers?)`
+- `agent.exec(command)`
+- `agent.run(command)`
+- `agent.read(path)`
+- `agent.write(path, content)`
+- `agent.append(path, content)`
+- `agent.list(path)`
+
+## Standard Library
+
+Strings:
+
+- `str(x)`
+- `num(x)`
+- `contains(text, part)`
+- `starts_with(text, prefix)`
+- `ends_with(text, suffix)`
+- `split(text, separator)`
+- `join(array, separator)`
+- `replace(text, search, replacement)`
+- `trim(text)`
+- `lower(text)`
+- `upper(text)`
+
+Collections:
+
+- `len(value)`
+- `push(array, value)`
+- `pop(array)`
+- `keys(object)`
+- `values(object)`
+
+Filesystem:
+
+- `read_file(path)`
+- `write_file(path, content)`
+- `append_file(path, content)`
+- `exists(path)`
+- `delete_file(path)`
+- `list_dir(path)`
+- `mkdir(path)`
+- `is_file(path)`
+- `is_dir(path)`
+- `copy_file(from, to)`
+- `move_file(from, to)`
+- `path_join(a, b)`
+- `filename(path)`
+- `parent_dir(path)`
+
+Runtime / environment:
+
+- `env(name)`
+- `cwd()`
+- `args()`
+- `time()`
+- `sleep(ms)`
+- `rand()`
+- `rand_int(min, max)`
+- `input(prompt)`
+
+HTTP / process:
+
+- `http_get(url)`
+- `http_post(url, body)`
+- `http_request(method, url, body, headers?)`
+- `exec(command)`
+- `run(command)`
+
+## Examples
+
+Examples in [examples](d:\www2\lp\syn\examples):
+
+- `hello.syn`
+- `functions.syn`
+- `collections.syn`
+- `module_math.syn`
+- `modules.syn`
+- `filesystem.syn`
+- `http.syn`
+- `agents.syn`
+- `runtime.syn`
+
+Run one example:
+
+```cmd
+.\build\Debug\syn.exe run examples\hello.syn
 ```
 
-- `src/`: implementacao da CLI, lexer, parser e interpretador
-- `includes/`: headers da linguagem
-- `examples/`: scripts `.syn` de teste
+Run an example with script args:
 
----
+```cmd
+.\build\Debug\syn.exe run examples\runtime.syn alpha beta
+```
 
-# Compilacao
+## Build
 
-Gerar os arquivos de build:
+Configure:
 
 ```powershell
 cmake -S . -B build
 ```
 
-Compilar:
+Build:
 
 ```powershell
 cmake --build build
 ```
 
-Executavel gerado:
+Binary:
 
 ```text
 build/Debug/syn.exe
 ```
 
----
+## Quick Start On Windows
 
-# Testar Do Zero
-
-Se voce perdeu a sessao e quer voltar a testar no `cmd`, use:
+If you want to restore a fresh terminal session quickly:
 
 ```cmd
 D:
 cd \www2\lp\syn
 chcp 65001
 set SYN_OLLAMA_MODEL=llama3.2:1b
-.\build\Debug\syn.exe run examples\teste4.syn
+.\build\Debug\syn.exe run examples\hello.syn
 ```
 
-Para abrir o REPL:
+Open the REPL:
 
 ```cmd
-D:
-cd \www2\lp\syn
-chcp 65001
-set SYN_OLLAMA_MODEL=llama3.2:1b
 .\build\Debug\syn.exe repl
 ```
 
-Para ver a versao:
+Show version:
 
 ```cmd
 .\build\Debug\syn.exe version
 ```
 
----
+## Ollama
 
-# Exemplos
+`ai "prompt"` and `agent.ask(...)` require a local Ollama server.
 
-Arquivos disponiveis em `examples/`:
+The runtime uses:
 
-- `hello.syn`: print simples
-- `teste2.syn`: variaveis
-- `teste3.syn`: funcoes
-- `teste4.syn`: chamada direta de IA
-- `teste5.syn`: agente com role
-- `teste6.syn`: agente com memoria
+- `http://localhost:11434`
+- model from `SYN_OLLAMA_MODEL`
+- fallback model `llama3.2`
 
-Rodando um exemplo:
-
-```cmd
-.\build\Debug\syn.exe run examples\teste6.syn
-```
-
----
-
-# Ollama
-
-Para `ai "prompt"` e `agent.ask(...)` funcionarem, o Ollama precisa estar instalado e o modelo precisa existir localmente.
-
-Exemplo de uso com o modelo atual:
+Recommended setup:
 
 ```cmd
 set SYN_OLLAMA_MODEL=llama3.2:1b
 ```
 
-Se o terminal mostrar caracteres quebrados, rode:
+If your terminal shows broken accents:
 
 ```cmd
 chcp 65001
 ```
 
----
+## Testing
 
-# Proximos Passos
+This repository now includes a small automated smoke test suite.
 
-O roteiro inicial ja foi concluido em versao funcional. Os proximos avancos naturais agora sao:
+Run it after building:
 
-1. operadores e expressoes mais completos
-2. `else` e comparacoes
-3. `return` em funcoes
-4. modulos reais entre arquivos `.syn`
-5. configuracao mais rica para agentes
-6. memoria nomeada e persistente
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\smoke.ps1
+```
 
+Or through CTest:
+
+```powershell
+ctest --test-dir build -C Debug --output-on-failure
+```
+
+## Status
+
+The original roadmap is already complete in a functional form.
+
+The next major improvements are no longer about making the language exist, but about making it more coherent and maintainable:
+
+- stronger agent workflows
+- better docs and examples
+- broader automated test coverage
+- interpreter refactoring as the standard library grows

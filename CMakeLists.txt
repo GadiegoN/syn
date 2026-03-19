@@ -5,6 +5,8 @@ project(syn)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+enable_testing()
+
 include_directories(includes)
 
 add_executable(syn
@@ -13,4 +15,9 @@ add_executable(syn
     src/parser.cpp
     src/interpreter.cpp
     src/token.cpp
+)
+
+add_test(
+    NAME syn_smoke
+    COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/smoke.ps1
 )
