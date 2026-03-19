@@ -14,6 +14,7 @@ add_executable(syn
     src/lexer.cpp
     src/parser.cpp
     src/interpreter.cpp
+    src/interpreter_agent_methods.cpp
     src/runtime_support.cpp
     src/token.cpp
 )
@@ -26,4 +27,14 @@ add_test(
 add_test(
     NAME syn_semantics
     COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/semantics.ps1
+)
+
+add_test(
+    NAME syn_parser
+    COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/parser.ps1
+)
+
+add_test(
+    NAME syn_runtime
+    COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/runtime.ps1
 )

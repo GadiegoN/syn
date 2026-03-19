@@ -1,40 +1,26 @@
 #include "interpreter.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <map>
+#include <random>
 #include <set>
-#include <thread>
 #include <sstream>
 #include <stdexcept>
-#include <string_view>
-#include <chrono>
-#include <cmath>
-#include <random>
-#include <unordered_map>
-#include <variant>
-#include <vector>
+#include <thread>
 
+#include "interpreter_internal.hpp"
 #include "lexer.hpp"
 #include "parser.hpp"
-#include "runtime_support.hpp"
 
-namespace {
-
-struct Value;
-using ArrayValue = std::vector<Value>;
-using ObjectValue = std::map<std::string, Value>;
-struct Value : std::variant<std::string, double, ArrayValue, ObjectValue> {
-    using std::variant<std::string, double, ArrayValue, ObjectValue>::variant;
-};
+namespace syn::interpreter_internal {
 
 constexpr const char* kAiModuleName = "ai";
-constexpr const char* kDefaultOllamaModel = "llama3.2";
 constexpr const char* kLenFunctionName = "len";
 constexpr const char* kPushFunctionName = "push";
 constexpr const char* kPopFunctionName = "pop";
@@ -79,136 +65,125 @@ constexpr const char* kHttpRequestFunctionName = "http_request";
 constexpr const char* kExecFunctionName = "exec";
 constexpr const char* kRunFunctionName = "run";
 
-struct Environment {
-    explicit Environment(Environment* parentEnvironment = nullptr)
-        : parent(parentEnvironment) {}
+Environment::Environment(Environment* parentEnvironment)
+    : parent(parentEnvironment) {}
 
-    struct AgentDefinition {
-        struct ToolConfig {
-            std::string name;
-            std::string root;
-            std::string prefix;
-            std::string baseUrl;
-        };
+Value Environment::getVariable(const std::string& name) const {
+    auto found = variables.find(name);
 
-        std::string role;
-        bool memoryEnabled = false;
-        std::string model;
-        double temperature = 0.7;
-        std::string goal;
-        std::vector<ToolConfig> tools;
-        std::vector<std::string> history;
-    };
-
-    std::unordered_map<std::string, Value> variables;
-    std::unordered_map<std::string, const FunctionStmt*> functions;
-    std::unordered_map<std::string, AgentDefinition> agents;
-    std::set<std::string> modules;
-    Environment* parent;
-
-    Value getVariable(const std::string& name) const {
-        auto found = variables.find(name);
-
-        if (found != variables.end()) {
-            return found->second;
-        }
-
-        if (parent != nullptr) {
-            return parent->getVariable(name);
-        }
-
-        throw std::runtime_error("Runtime error: undefined variable '" + name + "'.");
+    if (found != variables.end()) {
+        return found->second;
     }
 
-    Value& getVariableRef(const std::string& name) {
-        auto found = variables.find(name);
-
-        if (found != variables.end()) {
-            return found->second;
-        }
-
-        if (parent != nullptr) {
-            return parent->getVariableRef(name);
-        }
-
-        throw std::runtime_error("Runtime error: undefined variable '" + name + "'.");
+    if (parent != nullptr) {
+        return parent->getVariable(name);
     }
 
-    const FunctionStmt* getFunction(const std::string& name) const {
-        auto found = functions.find(name);
+    throwRuntimeError("Runtime error: undefined variable '" + name + "'.");
+}
 
-        if (found != functions.end()) {
-            return found->second;
-        }
+Value& Environment::getVariableRef(const std::string& name) {
+    auto found = variables.find(name);
 
-        if (parent != nullptr) {
-            return parent->getFunction(name);
-        }
-
-        throw std::runtime_error("Runtime error: undefined function '" + name + "'.");
+    if (found != variables.end()) {
+        return found->second;
     }
 
-    AgentDefinition getAgent(const std::string& name) const {
-        auto found = agents.find(name);
-
-        if (found != agents.end()) {
-            return found->second;
-        }
-
-        if (parent != nullptr) {
-            return parent->getAgent(name);
-        }
-
-        throw std::runtime_error("Runtime error: undefined agent '" + name + "'.");
+    if (parent != nullptr) {
+        return parent->getVariableRef(name);
     }
 
-    AgentDefinition& getAgentRef(const std::string& name) {
-        auto found = agents.find(name);
+    throwRuntimeError("Runtime error: undefined variable '" + name + "'.");
+}
 
-        if (found != agents.end()) {
-            return found->second;
-        }
+const FunctionStmt* Environment::getFunction(const std::string& name) const {
+    auto found = functions.find(name);
 
-        if (parent != nullptr) {
-            return parent->getAgentRef(name);
-        }
-
-        throw std::runtime_error("Runtime error: undefined agent '" + name + "'.");
+    if (found != functions.end()) {
+        return found->second;
     }
 
-    bool hasAgent(const std::string& name) const {
-        if (agents.find(name) != agents.end()) {
-            return true;
-        }
-
-        if (parent != nullptr) {
-            return parent->hasAgent(name);
-        }
-
-        return false;
+    if (parent != nullptr) {
+        return parent->getFunction(name);
     }
 
-    bool hasModule(const std::string& name) const {
-        if (modules.find(name) != modules.end()) {
-            return true;
-        }
+    throwRuntimeError("Runtime error: undefined function '" + name + "'.");
+}
 
-        if (parent != nullptr) {
-            return parent->hasModule(name);
-        }
+Environment::AgentDefinition Environment::getAgent(const std::string& name) const {
+    auto found = agents.find(name);
 
-        return false;
+    if (found != agents.end()) {
+        return found->second;
     }
-};
 
-struct ReturnSignal {
-    Value value;
-};
+    if (parent != nullptr) {
+        return parent->getAgent(name);
+    }
 
-struct BreakSignal {};
+    throwRuntimeError("Runtime error: undefined agent '" + name + "'.");
+}
 
-struct ContinueSignal {};
-using HttpResponse = runtime_support::HttpResponse;
+Environment::AgentDefinition& Environment::getAgentRef(const std::string& name) {
+    auto found = agents.find(name);
+
+    if (found != agents.end()) {
+        return found->second;
+    }
+
+    if (parent != nullptr) {
+        return parent->getAgentRef(name);
+    }
+
+    throwRuntimeError("Runtime error: undefined agent '" + name + "'.");
+}
+
+bool Environment::hasAgent(const std::string& name) const {
+    if (agents.find(name) != agents.end()) {
+        return true;
+    }
+
+    if (parent != nullptr) {
+        return parent->hasAgent(name);
+    }
+
+    return false;
+}
+
+bool Environment::hasModule(const std::string& name) const {
+    if (modules.find(name) != modules.end()) {
+        return true;
+    }
+
+    if (parent != nullptr) {
+        return parent->hasModule(name);
+    }
+
+    return false;
+}
+
+std::string formatSourceLocation(const SourceLocation& location) {
+    return "line " + std::to_string(location.line) + ", column " + std::to_string(location.column);
+}
+
+bool runtimeMessageHasLocation(const std::string& message) {
+    return message.rfind("Runtime error at line ", 0) == 0;
+}
+
+[[noreturn]] void throwRuntimeError(const std::string& message, const SourceLocation* location) {
+    if (location != nullptr && location->line > 0 && !runtimeMessageHasLocation(message) &&
+        message.rfind("Runtime error:", 0) == 0) {
+        throw std::runtime_error(
+            "Runtime error at " + formatSourceLocation(*location) + ":" +
+            message.substr(std::string("Runtime error:").size()));
+    }
+
+    throw std::runtime_error(message);
+}
+
+[[noreturn]] void throwRuntimeError(const std::runtime_error& error, const SourceLocation* location) {
+    throwRuntimeError(std::string(error.what()), location);
+}
 
 std::string valueToString(const Value& value) {
     if (const auto* stringValue = std::get_if<std::string>(&value)) {
@@ -259,9 +234,9 @@ std::string valueToString(const Value& value) {
 HttpResponse requestHttp(
     const std::string& method,
     const std::string& url,
-    const std::optional<std::string>& body = std::nullopt,
-    const std::optional<std::string>& contentType = std::nullopt,
-    const std::optional<ObjectValue>& headersObject = std::nullopt) {
+    const std::optional<std::string>& body,
+    const std::optional<std::string>& contentType,
+    const std::optional<ObjectValue>& headersObject) {
     std::vector<std::pair<std::string, std::string>> headers;
 
     if (headersObject.has_value()) {
@@ -275,8 +250,8 @@ HttpResponse requestHttp(
 
 std::string requestOllama(
     const std::string& prompt,
-    const std::optional<std::string>& modelOverride = std::nullopt,
-    const std::optional<double>& temperatureOverride = std::nullopt) {
+    const std::optional<std::string>& modelOverride,
+    const std::optional<double>& temperatureOverride) {
     return runtime_support::requestOllama(prompt, modelOverride, temperatureOverride);
 }
 
@@ -1450,254 +1425,16 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
 
     if (identifierExpr != nullptr && environment.hasAgent(identifierExpr->name)) {
         Environment::AgentDefinition& agent = environment.getAgentRef(identifierExpr->name);
-
-        if (expression.method == "ask") {
-            if (!environment.hasModule(kAiModuleName)) {
-                throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
-            }
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'ask' expected 1 argument.");
-            }
-
-            const std::string prompt = valueToString(evaluate(*expression.arguments[0], environment));
-            const std::string response = requestAgent(agent, prompt);
-
-            if (agent.memoryEnabled) {
-                agent.history.push_back("User: " + prompt);
-                agent.history.push_back("Agent: " + response);
-            }
-
-            return response;
+        if (auto result = tryEvaluateAgentMethodCall(expression, agent, environment); result.has_value()) {
+            return *result;
         }
 
-        if (expression.method == "remember") {
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error(
-                    "Runtime error: agent method 'remember' expected 1 argument.");
-            }
-
-            agent.history.push_back(valueToString(evaluate(*expression.arguments[0], environment)));
-            return static_cast<double>(agent.history.size());
-        }
-
-        if (expression.method == "clear") {
-            if (!expression.arguments.empty()) {
-                throw std::runtime_error("Runtime error: agent method 'clear' expected 0 arguments.");
-            }
-
-            agent.history.clear();
-            return 0.0;
-        }
-
-        if (expression.method == "history") {
-            if (!expression.arguments.empty()) {
-                throw std::runtime_error(
-                    "Runtime error: agent method 'history' expected 0 arguments.");
-            }
-
-            ArrayValue history;
-
-            for (const auto& entry : agent.history) {
-                history.push_back(entry);
-            }
-
-            return history;
-        }
-
-        if (expression.method == "tools") {
-            if (!expression.arguments.empty()) {
-                throw std::runtime_error("Runtime error: agent method 'tools' expected 0 arguments.");
-            }
-
-            ArrayValue tools;
-
-            for (const auto& tool : agent.tools) {
-                tools.push_back(tool.name);
-            }
-
-            return tools;
-        }
-
-        if (expression.method == "save") {
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'save' expected 1 argument.");
-            }
-
-            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
-            std::string content;
-
-            for (std::size_t index = 0; index < agent.history.size(); index++) {
-                if (index > 0) {
-                    content += "\n";
-                }
-
-                content += agent.history[index];
-            }
-
-            return writeFileContents(path, content, false);
-        }
-
-        if (expression.method == "load") {
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'load' expected 1 argument.");
-            }
-
-            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
-            const std::vector<std::string> lines = splitLines(readFileContents(path));
-            agent.history.insert(agent.history.end(), lines.begin(), lines.end());
-            return static_cast<double>(agent.history.size());
-        }
-
-        if (expression.method == "http_get") {
-            requireAgentTool(agent, "http");
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'http_get' expected 1 argument.");
-            }
-
-            const std::string url = applyAgentHttpBaseUrl(
-                agent,
-                valueToString(evaluate(*expression.arguments[0], environment)));
-            const HttpResponse response = requestHttp("GET", url);
-            return response.body;
-        }
-
-        if (expression.method == "http_request") {
-            requireAgentTool(agent, "http");
-
-            if (expression.arguments.size() != 3 && expression.arguments.size() != 4) {
-                throw std::runtime_error(
-                    "Runtime error: agent method 'http_request' expected 3 or 4 arguments.");
-            }
-
-            const std::string method = valueToString(evaluate(*expression.arguments[0], environment));
-            const std::string url = applyAgentHttpBaseUrl(
-                agent,
-                valueToString(evaluate(*expression.arguments[1], environment)));
-            const std::string body = valueToString(evaluate(*expression.arguments[2], environment));
-            std::optional<ObjectValue> headers;
-
-            if (expression.arguments.size() == 4) {
-                Value headersValue = evaluate(*expression.arguments[3], environment);
-                const auto* objectValue = std::get_if<ObjectValue>(&headersValue);
-
-                if (objectValue == nullptr) {
-                    throw std::runtime_error(
-                        "Runtime error: agent method 'http_request' headers must be an object.");
-                }
-
-                headers = *objectValue;
-            }
-
-            const HttpResponse response =
-                requestHttp(method, url, body, "application/json", headers);
-            ObjectValue result;
-            result["status"] = static_cast<double>(response.statusCode);
-            result["body"] = response.body;
-            return result;
-        }
-
-        if (expression.method == "exec") {
-            requireAgentTool(agent, "process");
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'exec' expected 1 argument.");
-            }
-
-            return executeCommandCapture(
-                applyAgentProcessPrefix(
-                    agent,
-                    valueToString(evaluate(*expression.arguments[0], environment))));
-        }
-
-        if (expression.method == "run") {
-            requireAgentTool(agent, "process");
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'run' expected 1 argument.");
-            }
-
-            return executeCommandStatus(
-                applyAgentProcessPrefix(
-                    agent,
-                    valueToString(evaluate(*expression.arguments[0], environment))));
-        }
-
-        if (expression.method == "read") {
-            requireAgentTool(agent, "fs");
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'read' expected 1 argument.");
-            }
-
-            return readFileContents(
-                applyAgentFsRoot(
-                    agent,
-                    valueToString(evaluate(*expression.arguments[0], environment))));
-        }
-
-        if (expression.method == "write") {
-            requireAgentTool(agent, "fs");
-
-            if (expression.arguments.size() != 2) {
-                throw std::runtime_error("Runtime error: agent method 'write' expected 2 arguments.");
-            }
-
-            const std::string path = applyAgentFsRoot(
-                agent,
-                valueToString(evaluate(*expression.arguments[0], environment)));
-            const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
-            return writeFileContents(path, content, false);
-        }
-
-        if (expression.method == "append") {
-            requireAgentTool(agent, "fs");
-
-            if (expression.arguments.size() != 2) {
-                throw std::runtime_error("Runtime error: agent method 'append' expected 2 arguments.");
-            }
-
-            const std::string path = applyAgentFsRoot(
-                agent,
-                valueToString(evaluate(*expression.arguments[0], environment)));
-            const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
-            return writeFileContents(path, content, true);
-        }
-
-        if (expression.method == "list") {
-            requireAgentTool(agent, "fs");
-
-            if (expression.arguments.size() != 1) {
-                throw std::runtime_error("Runtime error: agent method 'list' expected 1 argument.");
-            }
-
-            const std::string rawPath = applyAgentFsRoot(
-                agent,
-                valueToString(evaluate(*expression.arguments[0], environment)));
-            const std::filesystem::path directory = resolvePath(rawPath);
-
-            if (!std::filesystem::exists(directory)) {
-                throw std::runtime_error("Runtime error: directory '" + rawPath + "' does not exist.");
-            }
-
-            if (!std::filesystem::is_directory(directory)) {
-                throw std::runtime_error("Runtime error: path '" + rawPath + "' is not a directory.");
-            }
-
-            ArrayValue entries;
-
-            for (const auto& entry : std::filesystem::directory_iterator(directory)) {
-                entries.push_back(entry.path().filename().string());
-            }
-
-            return entries;
-        }
-
-        throw std::runtime_error("Runtime error: unsupported agent method '" + expression.method + "'.");
+        throwRuntimeError(
+            "Runtime error: unsupported agent method '" + expression.method + "'.",
+            &expression.location);
     }
 
-    throw std::runtime_error("Runtime error: method calls are only supported for agents.");
+    throwRuntimeError("Runtime error: method calls are only supported for agents.", &expression.location);
 }
 
 Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment) {
@@ -1758,227 +1495,237 @@ Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
 }
 
 Value evaluate(const Expr& expression, Environment& environment) {
-    if (const auto* stringExpr = dynamic_cast<const StringExpr*>(&expression)) {
-        return stringExpr->value;
-    }
-
-    if (const auto* numberExpr = dynamic_cast<const NumberExpr*>(&expression)) {
-        return numberExpr->value;
-    }
-
-    if (const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(&expression)) {
-        return environment.getVariable(identifierExpr->name);
-    }
-
-    if (const auto* binaryExpr = dynamic_cast<const BinaryExpr*>(&expression)) {
-        return evaluateBinaryExpression(*binaryExpr, environment);
-    }
-
-    if (const auto* unaryExpr = dynamic_cast<const UnaryExpr*>(&expression)) {
-        return evaluateUnaryExpression(*unaryExpr, environment);
-    }
-
-    if (const auto* arrayExpr = dynamic_cast<const ArrayExpr*>(&expression)) {
-        return evaluateArrayExpression(*arrayExpr, environment);
-    }
-
-    if (const auto* objectExpr = dynamic_cast<const ObjectExpr*>(&expression)) {
-        return evaluateObjectExpression(*objectExpr, environment);
-    }
-
-    if (const auto* indexExpr = dynamic_cast<const IndexExpr*>(&expression)) {
-        return evaluateIndexExpression(*indexExpr, environment);
-    }
-
-    if (const auto* memberExpr = dynamic_cast<const MemberExpr*>(&expression)) {
-        return evaluateMemberExpression(*memberExpr, environment);
-    }
-
-    if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {
-        return evaluateCallExpression(*callExpr, environment);
-    }
-
-    if (const auto* methodCallExpr = dynamic_cast<const MethodCallExpr*>(&expression)) {
-        return evaluateMethodCallExpression(*methodCallExpr, environment);
-    }
-
-    if (const auto* aiExpr = dynamic_cast<const AIExpr*>(&expression)) {
-        if (!environment.hasModule(kAiModuleName)) {
-            throw std::runtime_error("Runtime error: module 'ai' must be imported before use.");
+    try {
+        if (const auto* stringExpr = dynamic_cast<const StringExpr*>(&expression)) {
+            return stringExpr->value;
         }
 
-        return requestOllama(valueToString(evaluate(*aiExpr->prompt, environment)));
-    }
+        if (const auto* numberExpr = dynamic_cast<const NumberExpr*>(&expression)) {
+            return numberExpr->value;
+        }
 
-    throw std::runtime_error("Runtime error: unsupported expression.");
+        if (const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(&expression)) {
+            return environment.getVariable(identifierExpr->name);
+        }
+
+        if (const auto* binaryExpr = dynamic_cast<const BinaryExpr*>(&expression)) {
+            return evaluateBinaryExpression(*binaryExpr, environment);
+        }
+
+        if (const auto* unaryExpr = dynamic_cast<const UnaryExpr*>(&expression)) {
+            return evaluateUnaryExpression(*unaryExpr, environment);
+        }
+
+        if (const auto* arrayExpr = dynamic_cast<const ArrayExpr*>(&expression)) {
+            return evaluateArrayExpression(*arrayExpr, environment);
+        }
+
+        if (const auto* objectExpr = dynamic_cast<const ObjectExpr*>(&expression)) {
+            return evaluateObjectExpression(*objectExpr, environment);
+        }
+
+        if (const auto* indexExpr = dynamic_cast<const IndexExpr*>(&expression)) {
+            return evaluateIndexExpression(*indexExpr, environment);
+        }
+
+        if (const auto* memberExpr = dynamic_cast<const MemberExpr*>(&expression)) {
+            return evaluateMemberExpression(*memberExpr, environment);
+        }
+
+        if (const auto* callExpr = dynamic_cast<const CallExpr*>(&expression)) {
+            return evaluateCallExpression(*callExpr, environment);
+        }
+
+        if (const auto* methodCallExpr = dynamic_cast<const MethodCallExpr*>(&expression)) {
+            return evaluateMethodCallExpression(*methodCallExpr, environment);
+        }
+
+        if (const auto* aiExpr = dynamic_cast<const AIExpr*>(&expression)) {
+            if (!environment.hasModule(kAiModuleName)) {
+                throwRuntimeError("Runtime error: module 'ai' must be imported before use.");
+            }
+
+            return requestOllama(valueToString(evaluate(*aiExpr->prompt, environment)));
+        }
+
+        throwRuntimeError("Runtime error: unsupported expression.");
+    } catch (const std::runtime_error& error) {
+        throwRuntimeError(error, &expression.location);
+    }
 }
 
 void execute(const Stmt& statement, Environment& environment) {
-    if (const auto* importStmt = dynamic_cast<const ImportStmt*>(&statement)) {
-        if (importStmt->module == "ai") {
-            environment.modules.insert(importStmt->module);
+    try {
+        if (const auto* importStmt = dynamic_cast<const ImportStmt*>(&statement)) {
+            if (importStmt->module == "ai") {
+                environment.modules.insert(importStmt->module);
+                return;
+            }
+
+            const std::filesystem::path modulePath =
+                currentExecutionDirectory() / (importStmt->module + ".syn");
+            executeImportedModule(modulePath, environment);
             return;
         }
 
-        const std::filesystem::path modulePath =
-            currentExecutionDirectory() / (importStmt->module + ".syn");
-        executeImportedModule(modulePath, environment);
-        return;
-    }
-
-    if (const auto* assignmentStmt = dynamic_cast<const AssignmentStmt*>(&statement)) {
-        environment.variables[assignmentStmt->name] =
-            evaluate(*assignmentStmt->expression, environment);
-        return;
-    }
-
-    if (const auto* indexAssignmentStmt = dynamic_cast<const IndexAssignmentStmt*>(&statement)) {
-        resolveAssignmentTarget(*indexAssignmentStmt->target, environment) =
-            evaluate(*indexAssignmentStmt->value, environment);
-        return;
-    }
-
-    if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
-        std::vector<Environment::AgentDefinition::ToolConfig> tools;
-
-        for (const auto& tool : agentStmt->tools) {
-            tools.push_back(Environment::AgentDefinition::ToolConfig{
-                tool.name,
-                tool.root,
-                tool.prefix,
-                tool.baseUrl,
-            });
+        if (const auto* assignmentStmt = dynamic_cast<const AssignmentStmt*>(&statement)) {
+            environment.variables[assignmentStmt->name] =
+                evaluate(*assignmentStmt->expression, environment);
+            return;
         }
 
-        environment.agents[agentStmt->name] =
-            Environment::AgentDefinition{
-                agentStmt->role,
-                agentStmt->memoryEnabled,
-                agentStmt->model,
-                agentStmt->temperature,
-                agentStmt->goal,
-                std::move(tools),
-                {}};
-        return;
-    }
-
-    if (const auto* functionStmt = dynamic_cast<const FunctionStmt*>(&statement)) {
-        environment.functions[functionStmt->name] = functionStmt;
-        return;
-    }
-
-    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(&statement)) {
-        if (isTruthy(evaluate(*ifStmt->condition, environment))) {
-            executeBlock(ifStmt->thenBranch, environment);
-        } else {
-            executeBlock(ifStmt->elseBranch, environment);
-        }
-        return;
-    }
-
-    if (const auto* loopStmt = dynamic_cast<const LoopStmt*>(&statement)) {
-        double iterations = asNumber(evaluate(*loopStmt->count, environment));
-
-        if (iterations < 0) {
-            throw std::runtime_error("Runtime error: loop count cannot be negative.");
+        if (const auto* indexAssignmentStmt = dynamic_cast<const IndexAssignmentStmt*>(&statement)) {
+            resolveAssignmentTarget(*indexAssignmentStmt->target, environment) =
+                evaluate(*indexAssignmentStmt->value, environment);
+            return;
         }
 
-        for (int index = 0; index < static_cast<int>(iterations); index++) {
-            try {
-                executeBlock(loopStmt->body, environment);
-            } catch (const ContinueSignal&) {
-                continue;
-            } catch (const BreakSignal&) {
-                break;
+        if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
+            std::vector<Environment::AgentDefinition::ToolConfig> tools;
+
+            for (const auto& tool : agentStmt->tools) {
+                tools.push_back(Environment::AgentDefinition::ToolConfig{
+                    tool.name,
+                    tool.root,
+                    tool.prefix,
+                    tool.baseUrl,
+                });
             }
+
+            environment.agents[agentStmt->name] =
+                Environment::AgentDefinition{
+                    agentStmt->role,
+                    agentStmt->memoryEnabled,
+                    agentStmt->model,
+                    agentStmt->temperature,
+                    agentStmt->goal,
+                    std::move(tools),
+                    {}};
+            return;
         }
 
-        return;
-    }
+        if (const auto* functionStmt = dynamic_cast<const FunctionStmt*>(&statement)) {
+            environment.functions[functionStmt->name] = functionStmt;
+            return;
+        }
 
-    if (const auto* whileStmt = dynamic_cast<const WhileStmt*>(&statement)) {
-        while (isTruthy(evaluate(*whileStmt->condition, environment))) {
-            try {
-                executeBlock(whileStmt->body, environment);
-            } catch (const ContinueSignal&) {
-                continue;
-            } catch (const BreakSignal&) {
-                break;
+        if (const auto* ifStmt = dynamic_cast<const IfStmt*>(&statement)) {
+            if (isTruthy(evaluate(*ifStmt->condition, environment))) {
+                executeBlock(ifStmt->thenBranch, environment);
+            } else {
+                executeBlock(ifStmt->elseBranch, environment);
             }
+            return;
         }
 
-        return;
-    }
+        if (const auto* loopStmt = dynamic_cast<const LoopStmt*>(&statement)) {
+            double iterations = asNumber(evaluate(*loopStmt->count, environment));
 
-    if (const auto* forStmt = dynamic_cast<const ForStmt*>(&statement)) {
-        Value iterable = evaluate(*forStmt->iterable, environment);
-        const auto* arrayValue = std::get_if<ArrayValue>(&iterable);
+            if (iterations < 0) {
+                throwRuntimeError("Runtime error: loop count cannot be negative.");
+            }
 
-        if (arrayValue == nullptr) {
-            throw std::runtime_error("Runtime error: for expects an array.");
-        }
-
-        const bool hadPreviousValue = hasVariableInCurrentScope(environment, forStmt->iterator);
-        Value previousValue = hadPreviousValue ? environment.variables[forStmt->iterator] : Value(0.0);
-
-        try {
-            for (const Value& item : *arrayValue) {
-                environment.variables[forStmt->iterator] = item;
+            for (int index = 0; index < static_cast<int>(iterations); index++) {
                 try {
-                    executeBlock(forStmt->body, environment);
+                    executeBlock(loopStmt->body, environment);
                 } catch (const ContinueSignal&) {
                     continue;
                 } catch (const BreakSignal&) {
                     break;
                 }
             }
-        } catch (...) {
+
+            return;
+        }
+
+        if (const auto* whileStmt = dynamic_cast<const WhileStmt*>(&statement)) {
+            while (isTruthy(evaluate(*whileStmt->condition, environment))) {
+                try {
+                    executeBlock(whileStmt->body, environment);
+                } catch (const ContinueSignal&) {
+                    continue;
+                } catch (const BreakSignal&) {
+                    break;
+                }
+            }
+
+            return;
+        }
+
+        if (const auto* forStmt = dynamic_cast<const ForStmt*>(&statement)) {
+            Value iterable = evaluate(*forStmt->iterable, environment);
+            const auto* arrayValue = std::get_if<ArrayValue>(&iterable);
+
+            if (arrayValue == nullptr) {
+                throwRuntimeError("Runtime error: for expects an array.");
+            }
+
+            const bool hadPreviousValue = hasVariableInCurrentScope(environment, forStmt->iterator);
+            Value previousValue = hadPreviousValue ? environment.variables[forStmt->iterator] : Value(0.0);
+
+            try {
+                for (const Value& item : *arrayValue) {
+                    environment.variables[forStmt->iterator] = item;
+                    try {
+                        executeBlock(forStmt->body, environment);
+                    } catch (const ContinueSignal&) {
+                        continue;
+                    } catch (const BreakSignal&) {
+                        break;
+                    }
+                }
+            } catch (...) {
+                if (hadPreviousValue) {
+                    environment.variables[forStmt->iterator] = previousValue;
+                } else {
+                    environment.variables.erase(forStmt->iterator);
+                }
+
+                throw;
+            }
+
             if (hadPreviousValue) {
                 environment.variables[forStmt->iterator] = previousValue;
             } else {
                 environment.variables.erase(forStmt->iterator);
             }
 
-            throw;
+            return;
         }
 
-        if (hadPreviousValue) {
-            environment.variables[forStmt->iterator] = previousValue;
-        } else {
-            environment.variables.erase(forStmt->iterator);
+        if (const auto* printStmt = dynamic_cast<const PrintStmt*>(&statement)) {
+            std::cout << valueToString(evaluate(*printStmt->expression, environment)) << "\n";
+            return;
         }
 
-        return;
-    }
+        if (const auto* returnStmt = dynamic_cast<const ReturnStmt*>(&statement)) {
+            throw ReturnSignal{evaluate(*returnStmt->expression, environment)};
+        }
 
-    if (const auto* printStmt = dynamic_cast<const PrintStmt*>(&statement)) {
-        std::cout << valueToString(evaluate(*printStmt->expression, environment)) << "\n";
-        return;
-    }
+        if (dynamic_cast<const BreakStmt*>(&statement) != nullptr) {
+            throw BreakSignal{statement.location};
+        }
 
-    if (const auto* returnStmt = dynamic_cast<const ReturnStmt*>(&statement)) {
-        throw ReturnSignal{evaluate(*returnStmt->expression, environment)};
-    }
+        if (dynamic_cast<const ContinueStmt*>(&statement) != nullptr) {
+            throw ContinueSignal{statement.location};
+        }
 
-    if (dynamic_cast<const BreakStmt*>(&statement) != nullptr) {
-        throw BreakSignal{};
-    }
+        if (const auto* expressionStmt = dynamic_cast<const ExpressionStmt*>(&statement)) {
+            evaluate(*expressionStmt->expression, environment);
+            return;
+        }
 
-    if (dynamic_cast<const ContinueStmt*>(&statement) != nullptr) {
-        throw ContinueSignal{};
+        throwRuntimeError("Runtime error: unsupported statement.");
+    } catch (const std::runtime_error& error) {
+        throwRuntimeError(error, &statement.location);
     }
-
-    if (const auto* expressionStmt = dynamic_cast<const ExpressionStmt*>(&statement)) {
-        evaluate(*expressionStmt->expression, environment);
-        return;
-    }
-
-    throw std::runtime_error("Runtime error: unsupported statement.");
 }
 
-}  // namespace
+}  // namespace syn::interpreter_internal
 
 void interpret(Program program) {
+    using namespace syn::interpreter_internal;
+
     Environment environment;
     loadedImports().clear();
     activeImports().clear();
@@ -1987,27 +1734,31 @@ void interpret(Program program) {
 
     try {
         executeProgram(*retainedPrograms().back(), environment);
-    } catch (const BreakSignal&) {
-        throw std::runtime_error("Runtime error: 'break' used outside a loop.");
-    } catch (const ContinueSignal&) {
-        throw std::runtime_error("Runtime error: 'continue' used outside a loop.");
+    } catch (const BreakSignal& signal) {
+        throwRuntimeError("Runtime error: 'break' used outside a loop.", &signal.location);
+    } catch (const ContinueSignal& signal) {
+        throwRuntimeError("Runtime error: 'continue' used outside a loop.", &signal.location);
     }
 }
 
 void interpretIncremental(Program program) {
+    using namespace syn::interpreter_internal;
+
     Environment& environment = incrementalEnvironment();
     retainedPrograms().push_back(std::make_shared<Program>(std::move(program)));
 
     try {
         executeProgram(*retainedPrograms().back(), environment);
-    } catch (const BreakSignal&) {
-        throw std::runtime_error("Runtime error: 'break' used outside a loop.");
-    } catch (const ContinueSignal&) {
-        throw std::runtime_error("Runtime error: 'continue' used outside a loop.");
+    } catch (const BreakSignal& signal) {
+        throwRuntimeError("Runtime error: 'break' used outside a loop.", &signal.location);
+    } catch (const ContinueSignal& signal) {
+        throwRuntimeError("Runtime error: 'continue' used outside a loop.", &signal.location);
     }
 }
 
 void resetInterpreter() {
+    using namespace syn::interpreter_internal;
+
     incrementalEnvironment() = Environment();
     loadedImports().clear();
     activeImports().clear();
@@ -2017,9 +1768,9 @@ void resetInterpreter() {
 }
 
 void setExecutionDirectory(const std::string& directory) {
-    executionDirectoryStack().assign(1, std::filesystem::path(directory));
+    syn::interpreter_internal::executionDirectoryStack().assign(1, std::filesystem::path(directory));
 }
 
 void setCliArguments(const std::vector<std::string>& arguments) {
-    cliArguments() = arguments;
+    syn::interpreter_internal::cliArguments() = arguments;
 }

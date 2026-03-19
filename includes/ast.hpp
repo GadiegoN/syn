@@ -5,11 +5,18 @@
 #include <string>
 #include <vector>
 
+struct SourceLocation {
+    int line = 0;
+    int column = 0;
+};
+
 struct Stmt;
 using Program = std::vector<std::unique_ptr<Stmt>>;
 
 struct Expr {
     virtual ~Expr() = default;
+
+    SourceLocation location;
 };
 
 struct StringExpr : Expr {
@@ -125,6 +132,8 @@ struct AIExpr : Expr {
 
 struct Stmt {
     virtual ~Stmt() = default;
+
+    SourceLocation location;
 };
 
 struct PrintStmt : Stmt {

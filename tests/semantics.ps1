@@ -135,7 +135,7 @@ print {} % 2
 '@ | Set-Content $runtimeFailScript
 
 $runtimeFail = Run-SynFail $runtimeFailScript
-Assert-Contains "runtime-error" $runtimeFail "Runtime error:"
+Assert-Contains "runtime-error" $runtimeFail "Runtime error at line"
 
 Remove-Item (Join-Path $repoRoot "tests\tmp\agent_root") -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $whileScript,$moduloScript,$toolScript,$parserFailScript,$lexerFailScript,$runtimeFailScript -Force -ErrorAction SilentlyContinue

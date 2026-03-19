@@ -23,6 +23,13 @@ private:
     const std::vector<Token>& tokens;
     std::size_t current = 0;
 
+    template <typename T, typename... Args>
+    std::unique_ptr<T> makeNodeAt(const Token& token, Args&&... args) {
+        auto node = std::make_unique<T>(std::forward<Args>(args)...);
+        node->location = SourceLocation{token.line, token.column};
+        return node;
+    }
+
     std::string formatTokenLocation(const Token& token) const {
         return "line " + std::to_string(token.line) + ", column " + std::to_string(token.column);
     }
@@ -99,11 +106,11 @@ private:
         }
 
         if (match(BREAK)) {
-            return std::make_unique<BreakStmt>();
+            return makeNodeAt<BreakStmt>(previous());
         }
 
         if (match(CONTINUE)) {
-            return std::make_unique<ContinueStmt>();
+            return makeNodeAt<ContinueStmt>(previous());
         }
 
         if (match(LOOP)) {
@@ -115,7 +122,7 @@ private:
         }
 
         if (match(PRINT)) {
-            return std::make_unique<PrintStmt>(parseExpression());
+            return makeNodeAt<PrintStmt>(previous(), parseExpression());
         }
 
         if (peek().kind == IDENTIFIER) {
@@ -124,18 +131,25 @@ private:
 
             if (match(EQUAL)) {
                 if (const auto* identifier = dynamic_cast<const IdentifierExpr*>(target.get())) {
-                    return std::make_unique<AssignmentStmt>(identifier->name, parseExpression());
+                    return makeNodeAt<AssignmentStmt>(
+                        tokens[statementStart],
+                        identifier->name,
+                        parseExpression());
                 }
 
                 if (dynamic_cast<const IndexExpr*>(target.get()) != nullptr) {
-                    return std::make_unique<IndexAssignmentStmt>(std::move(target), parseExpression());
+                    return makeNodeAt<IndexAssignmentStmt>(
+                        tokens[statementStart],
+                        std::move(target),
+                        parseExpression());
                 }
             }
 
             current = statementStart;
         }
 
-        return std::make_unique<ExpressionStmt>(parseExpression());
+        const Token statementToken = peek();
+        return makeNodeAt<ExpressionStmt>(statementToken, parseExpression());
     }
 
     std::unique_ptr<Expr> parseExpression() {
@@ -147,7 +161,8 @@ private:
 
         while (match(OR)) {
             std::string op = previous().value;
-            expression = std::make_unique<BinaryExpr>(
+            expression = makeNodeAt<BinaryExpr>(
+                previous(),
                 std::move(expression),
                 op,
                 parseAnd());
@@ -161,7 +176,8 @@ private:
 
         while (match(AND)) {
             std::string op = previous().value;
-            expression = std::make_unique<BinaryExpr>(
+            expression = makeNodeAt<BinaryExpr>(
+                previous(),
                 std::move(expression),
                 op,
                 parseComparison());
@@ -185,7 +201,7 @@ private:
             consume(RIGHT_PAREN, "Parser error: expected ')' after parameters.");
         }
 
-        return std::make_unique<FunctionStmt>(name, std::move(parameters), parseBlock());
+        return makeNodeAt<FunctionStmt>(tokens[current - 1], name, std::move(parameters), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseAgentStatement() {
@@ -267,7 +283,8 @@ private:
             throw std::runtime_error("Parser error: expected role field inside agent body.");
         }
 
-        return std::make_unique<AgentStmt>(
+        return makeNodeAt<AgentStmt>(
+            tokens[current - 1],
             name,
             role,
             memoryEnabled,
@@ -328,16 +345,20 @@ private:
             elseBranch = parseBlock();
         }
 
-        return std::make_unique<IfStmt>(std::move(condition), std::move(thenBranch), std::move(elseBranch));
+        return makeNodeAt<IfStmt>(
+            tokens[current - 1],
+            std::move(condition),
+            std::move(thenBranch),
+            std::move(elseBranch));
     }
 
     std::unique_ptr<Stmt> parseReturnStatement() {
-        return std::make_unique<ReturnStmt>(parseExpression());
+        return makeNodeAt<ReturnStmt>(previous(), parseExpression());
     }
 
     std::unique_ptr<Stmt> parseWhileStatement() {
         std::unique_ptr<Expr> condition = parseExpression();
-        return std::make_unique<WhileStmt>(std::move(condition), parseBlock());
+        return makeNodeAt<WhileStmt>(tokens[current - 1], std::move(condition), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseForStatement() {
@@ -345,12 +366,12 @@ private:
             consume(IDENTIFIER, "Parser error: expected iterator name after for.").value;
         consume(IN_TOKEN, "Parser error: expected 'in' after for iterator.");
         std::unique_ptr<Expr> iterable = parseExpression();
-        return std::make_unique<ForStmt>(iterator, std::move(iterable), parseBlock());
+        return makeNodeAt<ForStmt>(tokens[current - 1], iterator, std::move(iterable), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseLoopStatement() {
         std::unique_ptr<Expr> count = parseExpression();
-        return std::make_unique<LoopStmt>(std::move(count), parseBlock());
+        return makeNodeAt<LoopStmt>(tokens[current - 1], std::move(count), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseImportStatement() {
@@ -362,7 +383,7 @@ private:
             throw std::runtime_error("Parser error: expected module name after import.");
         }
 
-        return std::make_unique<ImportStmt>(module);
+        return makeNodeAt<ImportStmt>(tokens[current - 1], module);
     }
 
     Program parseBlock() {
@@ -388,7 +409,8 @@ private:
         while (match(EQUAL_EQUAL) || match(BANG_EQUAL) || match(LESS) || match(LESS_EQUAL) ||
                match(GREATER) || match(GREATER_EQUAL)) {
             std::string op = previous().value;
-            expression = std::make_unique<BinaryExpr>(
+            expression = makeNodeAt<BinaryExpr>(
+                previous(),
                 std::move(expression),
                 op,
                 parseAddition());
@@ -402,7 +424,8 @@ private:
 
         while (match(PLUS) || match(MINUS)) {
             std::string op = previous().value;
-            expression = std::make_unique<BinaryExpr>(
+            expression = makeNodeAt<BinaryExpr>(
+                previous(),
                 std::move(expression),
                 op,
                 parseMultiplication());
@@ -416,7 +439,8 @@ private:
 
         while (match(STAR) || match(SLASH) || match(PERCENT)) {
             std::string op = previous().value;
-            expression = std::make_unique<BinaryExpr>(
+            expression = makeNodeAt<BinaryExpr>(
+                previous(),
                 std::move(expression),
                 op,
                 parseUnary());
@@ -428,7 +452,7 @@ private:
     std::unique_ptr<Expr> parseUnary() {
         if (match(MINUS) || match(BANG)) {
             std::string op = previous().value;
-            return std::make_unique<UnaryExpr>(op, parseUnary());
+            return makeNodeAt<UnaryExpr>(previous(), op, parseUnary());
         }
 
         return parsePrimary();
@@ -436,7 +460,7 @@ private:
 
     std::unique_ptr<Expr> parsePrimary() {
         if (match(AI)) {
-            return std::make_unique<AIExpr>(parsePrimary());
+            return makeNodeAt<AIExpr>(previous(), parsePrimary());
         }
 
         if (match(LEFT_BRACKET)) {
@@ -450,7 +474,7 @@ private:
                 consume(RIGHT_BRACKET, "Parser error: expected ']' after array elements.");
             }
 
-            return parsePostfix(std::make_unique<ArrayExpr>(std::move(elements)));
+            return parsePostfix(makeNodeAt<ArrayExpr>(previous(), std::move(elements)));
         }
 
         if (match(LEFT_BRACE)) {
@@ -473,29 +497,29 @@ private:
                 consume(RIGHT_BRACE, "Parser error: expected '}' after object fields.");
             }
 
-            return parsePostfix(std::make_unique<ObjectExpr>(std::move(fields)));
+            return parsePostfix(makeNodeAt<ObjectExpr>(previous(), std::move(fields)));
         }
 
         if (match(STRING)) {
-            return parsePostfix(std::make_unique<StringExpr>(previous().value));
+            return parsePostfix(makeNodeAt<StringExpr>(previous(), previous().value));
         }
 
         if (match(NUMBER)) {
             return parsePostfix(
-                std::make_unique<NumberExpr>(std::strtod(previous().value.c_str(), nullptr)));
+                makeNodeAt<NumberExpr>(previous(), std::strtod(previous().value.c_str(), nullptr)));
         }
 
         if (match(TRUE_TOKEN)) {
-            return parsePostfix(std::make_unique<NumberExpr>(1.0));
+            return parsePostfix(makeNodeAt<NumberExpr>(previous(), 1.0));
         }
 
         if (match(FALSE_TOKEN)) {
-            return parsePostfix(std::make_unique<NumberExpr>(0.0));
+            return parsePostfix(makeNodeAt<NumberExpr>(previous(), 0.0));
         }
 
         if (match(IDENTIFIER)) {
             std::string name = previous().value;
-            return parsePostfix(std::make_unique<IdentifierExpr>(name));
+            return parsePostfix(makeNodeAt<IdentifierExpr>(previous(), name));
         }
 
         if (match(LEFT_PAREN)) {
@@ -510,21 +534,22 @@ private:
 
     std::unique_ptr<Expr> parseAssignmentTarget() {
         std::string name = consume(IDENTIFIER, "Parser error: expected assignment target.").value;
-        std::unique_ptr<Expr> expression = std::make_unique<IdentifierExpr>(name);
+        std::unique_ptr<Expr> expression = makeNodeAt<IdentifierExpr>(previous(), name);
 
         while (true) {
             if (match(DOT)) {
                 const std::string member = consumeMemberName();
-                expression = std::make_unique<IndexExpr>(
+                expression = makeNodeAt<IndexExpr>(
+                    previous(),
                     std::move(expression),
-                    std::make_unique<StringExpr>(member));
+                    makeNodeAt<StringExpr>(previous(), member));
                 continue;
             }
 
             if (match(LEFT_BRACKET)) {
                 std::unique_ptr<Expr> index = parseExpression();
                 consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
-                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+                expression = makeNodeAt<IndexExpr>(previous(), std::move(expression), std::move(index));
                 continue;
             }
 
@@ -541,12 +566,13 @@ private:
 
                 if (match(LEFT_PAREN)) {
                     std::vector<std::unique_ptr<Expr>> arguments = parseArgumentList();
-                    expression = std::make_unique<MethodCallExpr>(
+                    expression = makeNodeAt<MethodCallExpr>(
+                        previous(),
                         std::move(expression), member, std::move(arguments));
                     continue;
                 }
 
-                expression = std::make_unique<MemberExpr>(std::move(expression), member);
+                expression = makeNodeAt<MemberExpr>(previous(), std::move(expression), member);
                 continue;
             }
 
@@ -558,14 +584,14 @@ private:
                 }
 
                 std::vector<std::unique_ptr<Expr>> arguments = parseArgumentList();
-                expression = std::make_unique<CallExpr>(identifier->name, std::move(arguments));
+                expression = makeNodeAt<CallExpr>(previous(), identifier->name, std::move(arguments));
                 continue;
             }
 
             if (match(LEFT_BRACKET)) {
                 std::unique_ptr<Expr> index = parseExpression();
                 consume(RIGHT_BRACKET, "Parser error: expected ']' after index.");
-                expression = std::make_unique<IndexExpr>(std::move(expression), std::move(index));
+                expression = makeNodeAt<IndexExpr>(previous(), std::move(expression), std::move(index));
                 continue;
             }
 
