@@ -12,7 +12,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.1.0-alpha";
 
 int executeSource(const std::string& source, bool incremental) {
     try {

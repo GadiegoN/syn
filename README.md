@@ -1,33 +1,51 @@
 # syn
 
-`syn` is an experimental interpreted language built in C++ with a strong focus on local AI, agents, and automation.
+`syn` is an experimental interpreted language focused on local AI, agents, and automation.
 
-The project started as a small language pipeline and has grown into a usable scripting runtime with:
+This repository contains the `syn` CLI runtime, language implementation, examples, and test suites. The current public target is a Windows-first alpha release.
+
+## Release Status
+
+- Current version: `0.1.0-alpha`
+- Stability: alpha
+- Compatibility: not guaranteed yet
+- Primary platform: Windows
+
+`syn` is already functional, but the language and runtime are still evolving. Public alpha releases are meant for testing, exploration, and feedback, not for production dependence.
+
+## What syn Includes
 
 - lexer, parser, AST, and interpreter
-- CLI with `run`, `repl`, and `version`
-- functions, control flow, collections, objects, modules, and comments
+- CLI commands: `run`, `repl`, `version`
+- variables, functions, control flow, modules, arrays, and objects
+- standard library for strings, collections, filesystem, HTTP, process execution, environment, time, randomness, and input
 - local AI calls through Ollama
 - configurable agents with memory and tool access
-- standard library for strings, filesystem, HTTP, environment, process execution, time, randomness, and input
+- automated smoke, semantics, parser, and runtime tests
 
-## Pipeline
-
-```text
-source file
-  -> lexer
-  -> parser
-  -> AST
-  -> interpreter
-  -> output
-```
-
-## Current Commands
+## Commands
 
 ```text
 syn run <file.syn> [args...]
 syn repl
 syn version
+```
+
+## Quick Example
+
+```syn
+import ai
+
+agent professor {
+  role: "physics teacher"
+  goal: "explain clearly"
+  memory true
+  model: "llama3.2:1b"
+  temperature: 0.2
+  tools: ["http", "fs", "process"]
+}
+
+print professor.ask("Explain entropy in one short sentence.")
 ```
 
 ## Language Features
@@ -39,6 +57,7 @@ Core language:
 - functions with `return`
 - `if / else`
 - `loop`
+- `while`
 - `for ... in ...`
 - `break` / `continue`
 - arithmetic, comparison, and logical operators
@@ -64,116 +83,6 @@ AI and agents:
 - agent memory
 - agent tools
 - Ollama integration
-
-## Syntax Examples
-
-Hello:
-
-```syn
-print "hello from syn"
-```
-
-Functions:
-
-```syn
-fn greet(name) {
-  return "Hello " + name
-}
-
-print greet("Dev")
-```
-
-Collections:
-
-```syn
-person = {
-  name: "Ana",
-  city: "Recife"
-}
-
-print person.name
-person.city = "Sao Paulo"
-print person
-```
-
-Loops:
-
-```syn
-nums = [1, 2, 3, 4]
-sum = 0
-
-for n in nums {
-  if n == 3 {
-    continue
-  }
-
-  sum = sum + n
-}
-
-print sum
-```
-
-Modules:
-
-```syn
-import module_math
-
-print square(5)
-print cube(3)
-```
-
-Direct AI:
-
-```syn
-import ai
-print ai "Explain entropy in one sentence."
-```
-
-Agents:
-
-```syn
-import ai
-
-agent professor {
-  role: "physics teacher"
-  goal: "explain clearly"
-  memory true
-  model: "llama3.2:1b"
-  temperature: 0.2
-  tools: ["http", "fs", "process"]
-}
-
-print professor.ask("Explain entropy in one short sentence.")
-```
-
-## Agent Capabilities
-
-Supported agent fields:
-
-- `role: "..."` required
-- `goal: "..."` optional
-- `memory true|false`
-- `model: "..."` optional
-- `temperature: <number>`
-- `tools: ["fs", "http", "process"]`
-
-Supported agent methods:
-
-- `agent.ask(prompt)`
-- `agent.remember(text)`
-- `agent.history()`
-- `agent.clear()`
-- `agent.save(path)`
-- `agent.load(path)`
-- `agent.tools()`
-- `agent.http_get(url)`
-- `agent.http_request(method, url, body, headers?)`
-- `agent.exec(command)`
-- `agent.run(command)`
-- `agent.read(path)`
-- `agent.write(path, content)`
-- `agent.append(path, content)`
-- `agent.list(path)`
 
 ## Standard Library
 
@@ -216,7 +125,7 @@ Filesystem:
 - `filename(path)`
 - `parent_dir(path)`
 
-Runtime / environment:
+Runtime and environment:
 
 - `env(name)`
 - `cwd()`
@@ -227,7 +136,7 @@ Runtime / environment:
 - `rand_int(min, max)`
 - `input(prompt)`
 
-HTTP / process:
+HTTP and process:
 
 - `http_get(url)`
 - `http_post(url, body)`
@@ -235,74 +144,54 @@ HTTP / process:
 - `exec(command)`
 - `run(command)`
 
-## Examples
+## Agents
 
-Examples in [examples](d:\www2\lp\syn\examples):
+Supported agent fields:
 
-- `hello.syn`
-- `functions.syn`
-- `collections.syn`
-- `module_math.syn`
-- `modules.syn`
-- `filesystem.syn`
-- `http.syn`
-- `agents.syn`
-- `runtime.syn`
+- `role: "..."` required
+- `goal: "..."` optional
+- `memory true|false`
+- `model: "..."` optional
+- `temperature: <number>`
+- `tools: ["fs", "http", "process"]`
+- `tools: [{ name: "...", ... }]`
 
-Run one example:
+Supported agent methods:
 
-```cmd
-.\build\Debug\syn.exe run examples\hello.syn
-```
+- `agent.ask(prompt)`
+- `agent.remember(text)`
+- `agent.history()`
+- `agent.clear()`
+- `agent.save(path)`
+- `agent.load(path)`
+- `agent.tools()`
+- `agent.http_get(url)`
+- `agent.http_request(method, url, body, headers?)`
+- `agent.exec(command)`
+- `agent.run(command)`
+- `agent.read(path)`
+- `agent.write(path, content)`
+- `agent.append(path, content)`
+- `agent.list(path)`
 
-Run an example with script args:
+## Installation
 
-```cmd
-.\build\Debug\syn.exe run examples\runtime.syn alpha beta
-```
+See:
 
-## Build
+- `docs/INSTALLATION.md`
+- `docs/RELEASE.md`
 
-Configure:
+For local source builds:
 
 ```powershell
 cmake -S . -B build
-```
-
-Build:
-
-```powershell
-cmake --build build
+cmake --build build --config Debug
 ```
 
 Binary:
 
 ```text
-build/Debug/syn.exe
-```
-
-## Quick Start On Windows
-
-If you want to restore a fresh terminal session quickly:
-
-```cmd
-D:
-cd \www2\lp\syn
-chcp 65001
-set SYN_OLLAMA_MODEL=llama3.2:1b
-.\build\Debug\syn.exe run examples\hello.syn
-```
-
-Open the REPL:
-
-```cmd
-.\build\Debug\syn.exe repl
-```
-
-Show version:
-
-```cmd
-.\build\Debug\syn.exe version
+build\Debug\syn.exe
 ```
 
 ## Ollama
@@ -321,35 +210,50 @@ Recommended setup:
 set SYN_OLLAMA_MODEL=llama3.2:1b
 ```
 
-If your terminal shows broken accents:
+## Examples
+
+The repository includes these examples:
+
+- `examples/hello.syn`
+- `examples/functions.syn`
+- `examples/collections.syn`
+- `examples/module_math.syn`
+- `examples/modules.syn`
+- `examples/filesystem.syn`
+- `examples/http.syn`
+- `examples/agents.syn`
+- `examples/runtime.syn`
+
+Run one example:
 
 ```cmd
-chcp 65001
+.\build\Debug\syn.exe run examples\hello.syn
 ```
 
 ## Testing
 
-This repository now includes a small automated smoke test suite.
-
-Run it after building:
+After building:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\smoke.ps1
-```
-
-Or through CTest:
-
-```powershell
+powershell -ExecutionPolicy Bypass -File tests\semantics.ps1
+powershell -ExecutionPolicy Bypass -File tests\parser.ps1
+powershell -ExecutionPolicy Bypass -File tests\runtime.ps1
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-## Status
+## Public Alpha Checklist
 
-The original roadmap is already complete in a functional form.
+For a GitHub alpha release, this repository now includes:
 
-The next major improvements are no longer about making the language exist, but about making it more coherent and maintainable:
+- `LICENSE`
+- `CHANGELOG.md`
+- `CONTRIBUTING.md`
+- `docs/INSTALLATION.md`
+- `docs/RELEASE.md`
+- `.github/workflows/ci.yml`
+- `scripts/package-release.ps1`
 
-- stronger agent workflows
-- better docs and examples
-- broader automated test coverage
-- interpreter refactoring as the standard library grows
+## License
+
+MIT. See `LICENSE`.
