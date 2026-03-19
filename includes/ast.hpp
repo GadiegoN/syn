@@ -205,18 +205,24 @@ struct AgentStmt : Stmt {
         std::string agentRole,
         bool memoryFlag,
         std::string agentModel,
-        double agentTemperature)
+        double agentTemperature,
+        std::string agentGoal,
+        std::vector<std::string> agentTools)
         : name(std::move(identifier)),
           role(std::move(agentRole)),
           memoryEnabled(memoryFlag),
           model(std::move(agentModel)),
-          temperature(agentTemperature) {}
+          temperature(agentTemperature),
+          goal(std::move(agentGoal)),
+          tools(std::move(agentTools)) {}
 
     std::string name;
     std::string role;
     bool memoryEnabled;
     std::string model;
     double temperature;
+    std::string goal;
+    std::vector<std::string> tools;
 };
 
 struct ReturnStmt : Stmt {

@@ -186,6 +186,8 @@ private:
         std::string role;
         bool memoryEnabled = false;
         std::string model;
+        std::string goal;
+        std::vector<std::string> tools;
         double temperature = 0.7;
         bool roleDefined = false;
 
@@ -227,6 +229,30 @@ private:
                     continue;
                 }
 
+                if (field == "goal") {
+                    goal = consume(STRING, "Parser error: expected string after goal:").value;
+                    continue;
+                }
+
+                if (field == "tools") {
+                    consume(LEFT_BRACKET, "Parser error: expected '[' after tools:");
+
+                    if (!match(RIGHT_BRACKET)) {
+                        do {
+                            if (match(STRING) || match(IDENTIFIER)) {
+                                tools.push_back(previous().value);
+                            } else {
+                                throw std::runtime_error(
+                                    "Parser error: expected tool name inside tools array.");
+                            }
+                        } while (match(COMMA));
+
+                        consume(RIGHT_BRACKET, "Parser error: expected ']' after tools array.");
+                    }
+
+                    continue;
+                }
+
                 throw std::runtime_error("Parser error: unsupported agent field '" + field + "'.");
             }
 
@@ -237,7 +263,14 @@ private:
             throw std::runtime_error("Parser error: expected role field inside agent body.");
         }
 
-        return std::make_unique<AgentStmt>(name, role, memoryEnabled, model, temperature);
+        return std::make_unique<AgentStmt>(
+            name,
+            role,
+            memoryEnabled,
+            model,
+            temperature,
+            goal,
+            std::move(tools));
     }
 
     std::unique_ptr<Stmt> parseIfStatement() {

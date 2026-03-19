@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -95,6 +96,8 @@ struct Environment {
         bool memoryEnabled = false;
         std::string model;
         double temperature = 0.7;
+        std::string goal;
+        std::vector<std::string> tools;
         std::vector<std::string> history;
     };
 
@@ -620,6 +623,18 @@ std::string requestOllama(
 std::string requestAgent(const Environment::AgentDefinition& agent, const std::string& prompt) {
     std::string composedPrompt = "You are acting as: " + agent.role;
 
+    if (!agent.goal.empty()) {
+        composedPrompt += "\nGoal: " + agent.goal;
+    }
+
+    if (!agent.tools.empty()) {
+        composedPrompt += "\nEnabled tools:";
+
+        for (const std::string& tool : agent.tools) {
+            composedPrompt += "\n- " + tool;
+        }
+    }
+
     if (agent.memoryEnabled && !agent.history.empty()) {
         composedPrompt += "\n\nConversation memory:";
 
@@ -872,6 +887,17 @@ std::vector<std::string> splitLines(const std::string& content) {
     }
 
     return lines;
+}
+
+bool agentHasTool(const Environment::AgentDefinition& agent, const std::string& toolName) {
+    return std::find(agent.tools.begin(), agent.tools.end(), toolName) != agent.tools.end();
+}
+
+void requireAgentTool(const Environment::AgentDefinition& agent, const std::string& toolName) {
+    if (!agentHasTool(agent, toolName)) {
+        throw std::runtime_error(
+            "Runtime error: agent does not have tool '" + toolName + "' enabled.");
+    }
 }
 
 std::string executeCommandCapture(const std::string& command) {
@@ -1699,6 +1725,20 @@ Value evaluateMemberExpression(const MemberExpr& expression, Environment& enviro
             if (expression.member == "temperature") {
                 return agent.temperature;
             }
+
+            if (expression.member == "goal") {
+                return agent.goal;
+            }
+
+            if (expression.member == "tools") {
+                ArrayValue tools;
+
+                for (const auto& tool : agent.tools) {
+                    tools.push_back(tool);
+                }
+
+                return tools;
+            }
         }
     }
 
@@ -1778,6 +1818,20 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             return history;
         }
 
+        if (expression.method == "tools") {
+            if (!expression.arguments.empty()) {
+                throw std::runtime_error("Runtime error: agent method 'tools' expected 0 arguments.");
+            }
+
+            ArrayValue tools;
+
+            for (const auto& tool : agent.tools) {
+                tools.push_back(tool);
+            }
+
+            return tools;
+        }
+
         if (expression.method == "save") {
             if (expression.arguments.size() != 1) {
                 throw std::runtime_error("Runtime error: agent method 'save' expected 1 argument.");
@@ -1806,6 +1860,134 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             const std::vector<std::string> lines = splitLines(readFileContents(path));
             agent.history.insert(agent.history.end(), lines.begin(), lines.end());
             return static_cast<double>(agent.history.size());
+        }
+
+        if (expression.method == "http_get") {
+            requireAgentTool(agent, "http");
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'http_get' expected 1 argument.");
+            }
+
+            const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
+            const HttpResponse response = requestHttp("GET", url);
+            return response.body;
+        }
+
+        if (expression.method == "http_request") {
+            requireAgentTool(agent, "http");
+
+            if (expression.arguments.size() != 3 && expression.arguments.size() != 4) {
+                throw std::runtime_error(
+                    "Runtime error: agent method 'http_request' expected 3 or 4 arguments.");
+            }
+
+            const std::string method = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string url = valueToString(evaluate(*expression.arguments[1], environment));
+            const std::string body = valueToString(evaluate(*expression.arguments[2], environment));
+            std::optional<ObjectValue> headers;
+
+            if (expression.arguments.size() == 4) {
+                Value headersValue = evaluate(*expression.arguments[3], environment);
+                const auto* objectValue = std::get_if<ObjectValue>(&headersValue);
+
+                if (objectValue == nullptr) {
+                    throw std::runtime_error(
+                        "Runtime error: agent method 'http_request' headers must be an object.");
+                }
+
+                headers = *objectValue;
+            }
+
+            const HttpResponse response =
+                requestHttp(method, url, body, "application/json", headers);
+            ObjectValue result;
+            result["status"] = static_cast<double>(response.statusCode);
+            result["body"] = response.body;
+            return result;
+        }
+
+        if (expression.method == "exec") {
+            requireAgentTool(agent, "process");
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'exec' expected 1 argument.");
+            }
+
+            return executeCommandCapture(
+                valueToString(evaluate(*expression.arguments[0], environment)));
+        }
+
+        if (expression.method == "run") {
+            requireAgentTool(agent, "process");
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'run' expected 1 argument.");
+            }
+
+            return executeCommandStatus(
+                valueToString(evaluate(*expression.arguments[0], environment)));
+        }
+
+        if (expression.method == "read") {
+            requireAgentTool(agent, "fs");
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'read' expected 1 argument.");
+            }
+
+            return readFileContents(valueToString(evaluate(*expression.arguments[0], environment)));
+        }
+
+        if (expression.method == "write") {
+            requireAgentTool(agent, "fs");
+
+            if (expression.arguments.size() != 2) {
+                throw std::runtime_error("Runtime error: agent method 'write' expected 2 arguments.");
+            }
+
+            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
+            return writeFileContents(path, content, false);
+        }
+
+        if (expression.method == "append") {
+            requireAgentTool(agent, "fs");
+
+            if (expression.arguments.size() != 2) {
+                throw std::runtime_error("Runtime error: agent method 'append' expected 2 arguments.");
+            }
+
+            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
+            return writeFileContents(path, content, true);
+        }
+
+        if (expression.method == "list") {
+            requireAgentTool(agent, "fs");
+
+            if (expression.arguments.size() != 1) {
+                throw std::runtime_error("Runtime error: agent method 'list' expected 1 argument.");
+            }
+
+            const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::filesystem::path directory = resolvePath(rawPath);
+
+            if (!std::filesystem::exists(directory)) {
+                throw std::runtime_error("Runtime error: directory '" + rawPath + "' does not exist.");
+            }
+
+            if (!std::filesystem::is_directory(directory)) {
+                throw std::runtime_error("Runtime error: path '" + rawPath + "' is not a directory.");
+            }
+
+            ArrayValue entries;
+
+            for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+                entries.push_back(entry.path().filename().string());
+            }
+
+            return entries;
         }
 
         throw std::runtime_error("Runtime error: unsupported agent method '" + expression.method + "'.");
@@ -1955,7 +2137,13 @@ void execute(const Stmt& statement, Environment& environment) {
     if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
         environment.agents[agentStmt->name] =
             Environment::AgentDefinition{
-                agentStmt->role, agentStmt->memoryEnabled, agentStmt->model, agentStmt->temperature, {}};
+                agentStmt->role,
+                agentStmt->memoryEnabled,
+                agentStmt->model,
+                agentStmt->temperature,
+                agentStmt->goal,
+                agentStmt->tools,
+                {}};
         return;
     }
 
