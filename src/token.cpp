@@ -10,6 +10,8 @@ std::string tokenTypeToString(SynTokenType type) {
             return "IF";
         case ELSE:
             return "ELSE";
+        case WHILE:
+            return "WHILE";
         case FOR:
             return "FOR";
         case IN_TOKEN:
@@ -72,6 +74,8 @@ std::string tokenTypeToString(SynTokenType type) {
             return "STAR";
         case SLASH:
             return "SLASH";
+        case PERCENT:
+            return "PERCENT";
         case DOT:
             return "DOT";
         case LEFT_PAREN:

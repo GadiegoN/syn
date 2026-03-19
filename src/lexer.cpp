@@ -31,6 +31,8 @@ std::vector<Token> tokenize(const std::string& source) {
                 tokens.push_back({IF, word});
             } else if (word == "else") {
                 tokens.push_back({ELSE, word});
+            } else if (word == "while") {
+                tokens.push_back({WHILE, word});
             } else if (word == "for") {
                 tokens.push_back({FOR, word});
             } else if (word == "in") {
@@ -221,6 +223,12 @@ std::vector<Token> tokenize(const std::string& source) {
             }
 
             tokens.push_back({SLASH, "/"});
+            i++;
+            continue;
+        }
+
+        if (current == '%') {
+            tokens.push_back({PERCENT, "%"});
             i++;
             continue;
         }

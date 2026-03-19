@@ -62,6 +62,13 @@ struct ObjectField {
     std::unique_ptr<Expr> value;
 };
 
+struct AgentToolSpec {
+    std::string name;
+    std::string root;
+    std::string prefix;
+    std::string baseUrl;
+};
+
 struct ObjectExpr : Expr {
     explicit ObjectExpr(std::vector<ObjectField> fieldList)
         : fields(std::move(fieldList)) {}
@@ -182,6 +189,15 @@ struct LoopStmt : Stmt {
     Program body;
 };
 
+struct WhileStmt : Stmt {
+    WhileStmt(std::unique_ptr<Expr> conditionNode, Program loopBody)
+        : condition(std::move(conditionNode)),
+          body(std::move(loopBody)) {}
+
+    std::unique_ptr<Expr> condition;
+    Program body;
+};
+
 struct ForStmt : Stmt {
     ForStmt(std::string iteratorIdentifier, std::unique_ptr<Expr> iterableExpression, Program loopBody)
         : iterator(std::move(iteratorIdentifier)),
@@ -207,7 +223,7 @@ struct AgentStmt : Stmt {
         std::string agentModel,
         double agentTemperature,
         std::string agentGoal,
-        std::vector<std::string> agentTools)
+        std::vector<AgentToolSpec> agentTools)
         : name(std::move(identifier)),
           role(std::move(agentRole)),
           memoryEnabled(memoryFlag),
@@ -222,7 +238,7 @@ struct AgentStmt : Stmt {
     std::string model;
     double temperature;
     std::string goal;
-    std::vector<std::string> tools;
+    std::vector<AgentToolSpec> tools;
 };
 
 struct ReturnStmt : Stmt {

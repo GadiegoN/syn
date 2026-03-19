@@ -22,3 +22,8 @@ add_test(
     NAME syn_smoke
     COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/smoke.ps1
 )
+
+add_test(
+    NAME syn_semantics
+    COMMAND powershell -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/semantics.ps1
+)

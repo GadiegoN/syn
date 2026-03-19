@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <chrono>
+#include <cmath>
 #include <random>
 #include <unordered_map>
 #include <variant>
@@ -83,12 +84,19 @@ struct Environment {
         : parent(parentEnvironment) {}
 
     struct AgentDefinition {
+        struct ToolConfig {
+            std::string name;
+            std::string root;
+            std::string prefix;
+            std::string baseUrl;
+        };
+
         std::string role;
         bool memoryEnabled = false;
         std::string model;
         double temperature = 0.7;
         std::string goal;
-        std::vector<std::string> tools;
+        std::vector<ToolConfig> tools;
         std::vector<std::string> history;
     };
 
@@ -282,8 +290,8 @@ std::string requestAgent(const Environment::AgentDefinition& agent, const std::s
     if (!agent.tools.empty()) {
         composedPrompt += "\nEnabled tools:";
 
-        for (const std::string& tool : agent.tools) {
-            composedPrompt += "\n- " + tool;
+        for (const auto& tool : agent.tools) {
+            composedPrompt += "\n- " + tool.name;
         }
     }
 
@@ -299,6 +307,26 @@ std::string requestAgent(const Environment::AgentDefinition& agent, const std::s
     const std::optional<std::string> modelOverride =
         agent.model.empty() ? std::nullopt : std::make_optional(agent.model);
     return requestOllama(composedPrompt, modelOverride, agent.temperature);
+}
+
+std::string valueTypeName(const Value& value) {
+    if (std::holds_alternative<std::string>(value)) {
+        return "string";
+    }
+
+    if (std::holds_alternative<double>(value)) {
+        return "number";
+    }
+
+    if (std::holds_alternative<ArrayValue>(value)) {
+        return "array";
+    }
+
+    if (std::holds_alternative<ObjectValue>(value)) {
+        return "object";
+    }
+
+    return "unknown";
 }
 
 bool isTruthy(const Value& value) {
@@ -326,7 +354,17 @@ double asNumber(const Value& value) {
         return *numberValue;
     }
 
-    throw std::runtime_error("Runtime error: expected a number.");
+    if (const auto* stringValue = std::get_if<std::string>(&value)) {
+        char* end = nullptr;
+        const double result = std::strtod(stringValue->c_str(), &end);
+
+        if (end != stringValue->c_str() && end != nullptr && *end == '\0') {
+            return result;
+        }
+    }
+
+    throw std::runtime_error(
+        "Runtime error: expected a number, got " + valueTypeName(value) + ".");
 }
 
 bool valuesEqual(const Value& left, const Value& right) {
@@ -467,7 +505,10 @@ std::vector<std::string> splitLines(const std::string& content) {
 }
 
 bool agentHasTool(const Environment::AgentDefinition& agent, const std::string& toolName) {
-    return std::find(agent.tools.begin(), agent.tools.end(), toolName) != agent.tools.end();
+    return std::find_if(
+               agent.tools.begin(),
+               agent.tools.end(),
+               [&](const auto& tool) { return tool.name == toolName; }) != agent.tools.end();
 }
 
 void requireAgentTool(const Environment::AgentDefinition& agent, const std::string& toolName) {
@@ -475,6 +516,69 @@ void requireAgentTool(const Environment::AgentDefinition& agent, const std::stri
         throw std::runtime_error(
             "Runtime error: agent does not have tool '" + toolName + "' enabled.");
     }
+}
+
+const Environment::AgentDefinition::ToolConfig* findAgentTool(
+    const Environment::AgentDefinition& agent,
+    const std::string& toolName) {
+    auto found = std::find_if(
+        agent.tools.begin(),
+        agent.tools.end(),
+        [&](const auto& tool) { return tool.name == toolName; });
+
+    if (found == agent.tools.end()) {
+        return nullptr;
+    }
+
+    return &(*found);
+}
+
+std::string applyAgentHttpBaseUrl(
+    const Environment::AgentDefinition& agent,
+    const std::string& url) {
+    const auto* tool = findAgentTool(agent, "http");
+
+    if (tool == nullptr || tool->baseUrl.empty()) {
+        return url;
+    }
+
+    if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+        return url;
+    }
+
+    if (!tool->baseUrl.empty() && tool->baseUrl.back() == '/' && !url.empty() && url.front() == '/') {
+        return tool->baseUrl.substr(0, tool->baseUrl.size() - 1) + url;
+    }
+
+    if (!tool->baseUrl.empty() && tool->baseUrl.back() != '/' && !url.empty() && url.front() != '/') {
+        return tool->baseUrl + "/" + url;
+    }
+
+    return tool->baseUrl + url;
+}
+
+std::string applyAgentProcessPrefix(
+    const Environment::AgentDefinition& agent,
+    const std::string& command) {
+    const auto* tool = findAgentTool(agent, "process");
+
+    if (tool == nullptr || tool->prefix.empty()) {
+        return command;
+    }
+
+    return tool->prefix + " " + command;
+}
+
+std::string applyAgentFsRoot(
+    const Environment::AgentDefinition& agent,
+    const std::string& path) {
+    const auto* tool = findAgentTool(agent, "fs");
+
+    if (tool == nullptr || tool->root.empty()) {
+        return path;
+    }
+
+    return (std::filesystem::path(tool->root) / path).string();
 }
 
 std::string executeCommandCapture(const std::string& command) {
@@ -565,6 +669,16 @@ Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& enviro
         return asNumber(left) / divisor;
     }
 
+    if (expression.op == "%") {
+        const double divisor = asNumber(right);
+
+        if (divisor == 0.0) {
+            throw std::runtime_error("Runtime error: modulo by zero.");
+        }
+
+        return std::fmod(asNumber(left), divisor);
+    }
+
     if (expression.op == "==") {
         return valuesEqual(left, right) ? 1.0 : 0.0;
     }
@@ -574,18 +688,34 @@ Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& enviro
     }
 
     if (expression.op == "<") {
+        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
+            return std::get<std::string>(left) < std::get<std::string>(right) ? 1.0 : 0.0;
+        }
+
         return asNumber(left) < asNumber(right) ? 1.0 : 0.0;
     }
 
     if (expression.op == "<=") {
+        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
+            return std::get<std::string>(left) <= std::get<std::string>(right) ? 1.0 : 0.0;
+        }
+
         return asNumber(left) <= asNumber(right) ? 1.0 : 0.0;
     }
 
     if (expression.op == ">") {
+        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
+            return std::get<std::string>(left) > std::get<std::string>(right) ? 1.0 : 0.0;
+        }
+
         return asNumber(left) > asNumber(right) ? 1.0 : 0.0;
     }
 
     if (expression.op == ">=") {
+        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
+            return std::get<std::string>(left) >= std::get<std::string>(right) ? 1.0 : 0.0;
+        }
+
         return asNumber(left) >= asNumber(right) ? 1.0 : 0.0;
     }
 
@@ -1291,7 +1421,7 @@ Value evaluateMemberExpression(const MemberExpr& expression, Environment& enviro
                 ArrayValue tools;
 
                 for (const auto& tool : agent.tools) {
-                    tools.push_back(tool);
+                    tools.push_back(tool.name);
                 }
 
                 return tools;
@@ -1383,7 +1513,7 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             ArrayValue tools;
 
             for (const auto& tool : agent.tools) {
-                tools.push_back(tool);
+                tools.push_back(tool.name);
             }
 
             return tools;
@@ -1426,7 +1556,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
                 throw std::runtime_error("Runtime error: agent method 'http_get' expected 1 argument.");
             }
 
-            const std::string url = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string url = applyAgentHttpBaseUrl(
+                agent,
+                valueToString(evaluate(*expression.arguments[0], environment)));
             const HttpResponse response = requestHttp("GET", url);
             return response.body;
         }
@@ -1440,7 +1572,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             }
 
             const std::string method = valueToString(evaluate(*expression.arguments[0], environment));
-            const std::string url = valueToString(evaluate(*expression.arguments[1], environment));
+            const std::string url = applyAgentHttpBaseUrl(
+                agent,
+                valueToString(evaluate(*expression.arguments[1], environment)));
             const std::string body = valueToString(evaluate(*expression.arguments[2], environment));
             std::optional<ObjectValue> headers;
 
@@ -1472,7 +1606,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             }
 
             return executeCommandCapture(
-                valueToString(evaluate(*expression.arguments[0], environment)));
+                applyAgentProcessPrefix(
+                    agent,
+                    valueToString(evaluate(*expression.arguments[0], environment))));
         }
 
         if (expression.method == "run") {
@@ -1483,7 +1619,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
             }
 
             return executeCommandStatus(
-                valueToString(evaluate(*expression.arguments[0], environment)));
+                applyAgentProcessPrefix(
+                    agent,
+                    valueToString(evaluate(*expression.arguments[0], environment))));
         }
 
         if (expression.method == "read") {
@@ -1493,7 +1631,10 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
                 throw std::runtime_error("Runtime error: agent method 'read' expected 1 argument.");
             }
 
-            return readFileContents(valueToString(evaluate(*expression.arguments[0], environment)));
+            return readFileContents(
+                applyAgentFsRoot(
+                    agent,
+                    valueToString(evaluate(*expression.arguments[0], environment))));
         }
 
         if (expression.method == "write") {
@@ -1503,7 +1644,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
                 throw std::runtime_error("Runtime error: agent method 'write' expected 2 arguments.");
             }
 
-            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string path = applyAgentFsRoot(
+                agent,
+                valueToString(evaluate(*expression.arguments[0], environment)));
             const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
             return writeFileContents(path, content, false);
         }
@@ -1515,7 +1658,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
                 throw std::runtime_error("Runtime error: agent method 'append' expected 2 arguments.");
             }
 
-            const std::string path = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string path = applyAgentFsRoot(
+                agent,
+                valueToString(evaluate(*expression.arguments[0], environment)));
             const std::string content = valueToString(evaluate(*expression.arguments[1], environment));
             return writeFileContents(path, content, true);
         }
@@ -1527,7 +1672,9 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
                 throw std::runtime_error("Runtime error: agent method 'list' expected 1 argument.");
             }
 
-            const std::string rawPath = valueToString(evaluate(*expression.arguments[0], environment));
+            const std::string rawPath = applyAgentFsRoot(
+                agent,
+                valueToString(evaluate(*expression.arguments[0], environment)));
             const std::filesystem::path directory = resolvePath(rawPath);
 
             if (!std::filesystem::exists(directory)) {
@@ -1692,6 +1839,17 @@ void execute(const Stmt& statement, Environment& environment) {
     }
 
     if (const auto* agentStmt = dynamic_cast<const AgentStmt*>(&statement)) {
+        std::vector<Environment::AgentDefinition::ToolConfig> tools;
+
+        for (const auto& tool : agentStmt->tools) {
+            tools.push_back(Environment::AgentDefinition::ToolConfig{
+                tool.name,
+                tool.root,
+                tool.prefix,
+                tool.baseUrl,
+            });
+        }
+
         environment.agents[agentStmt->name] =
             Environment::AgentDefinition{
                 agentStmt->role,
@@ -1699,7 +1857,7 @@ void execute(const Stmt& statement, Environment& environment) {
                 agentStmt->model,
                 agentStmt->temperature,
                 agentStmt->goal,
-                agentStmt->tools,
+                std::move(tools),
                 {}};
         return;
     }
@@ -1728,6 +1886,20 @@ void execute(const Stmt& statement, Environment& environment) {
         for (int index = 0; index < static_cast<int>(iterations); index++) {
             try {
                 executeBlock(loopStmt->body, environment);
+            } catch (const ContinueSignal&) {
+                continue;
+            } catch (const BreakSignal&) {
+                break;
+            }
+        }
+
+        return;
+    }
+
+    if (const auto* whileStmt = dynamic_cast<const WhileStmt*>(&statement)) {
+        while (isTruthy(evaluate(*whileStmt->condition, environment))) {
+            try {
+                executeBlock(whileStmt->body, environment);
             } catch (const ContinueSignal&) {
                 continue;
             } catch (const BreakSignal&) {

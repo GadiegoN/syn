@@ -65,7 +65,8 @@ private:
             return advance();
         }
 
-        throw std::runtime_error(message);
+        throw std::runtime_error(
+            message + " Got " + tokenTypeToString(peek().kind) + ".");
     }
 
     std::unique_ptr<Stmt> parseStatement() {
@@ -79,6 +80,10 @@ private:
 
         if (match(IF)) {
             return parseIfStatement();
+        }
+
+        if (match(WHILE)) {
+            return parseWhileStatement();
         }
 
         if (match(FOR)) {
@@ -187,7 +192,7 @@ private:
         bool memoryEnabled = false;
         std::string model;
         std::string goal;
-        std::vector<std::string> tools;
+        std::vector<AgentToolSpec> tools;
         double temperature = 0.7;
         bool roleDefined = false;
 
@@ -239,12 +244,7 @@ private:
 
                     if (!match(RIGHT_BRACKET)) {
                         do {
-                            if (match(STRING) || match(IDENTIFIER)) {
-                                tools.push_back(previous().value);
-                            } else {
-                                throw std::runtime_error(
-                                    "Parser error: expected tool name inside tools array.");
-                            }
+                            tools.push_back(parseAgentToolSpec());
                         } while (match(COMMA));
 
                         consume(RIGHT_BRACKET, "Parser error: expected ']' after tools array.");
@@ -273,6 +273,48 @@ private:
             std::move(tools));
     }
 
+    AgentToolSpec parseAgentToolSpec() {
+        if (match(STRING) || match(IDENTIFIER)) {
+            return AgentToolSpec{previous().value, "", "", ""};
+        }
+
+        if (!match(LEFT_BRACE)) {
+            throw std::runtime_error("Parser error: expected tool name or tool object.");
+        }
+
+        AgentToolSpec tool;
+        bool hasName = false;
+
+        while (!match(RIGHT_BRACE)) {
+            const std::string field =
+                consume(IDENTIFIER, "Parser error: expected tool field name.").value;
+            consume(COLON, "Parser error: expected ':' after tool field.");
+            const std::string value =
+                consume(STRING, "Parser error: expected string after tool field.").value;
+
+            if (field == "name") {
+                tool.name = value;
+                hasName = true;
+            } else if (field == "root") {
+                tool.root = value;
+            } else if (field == "prefix") {
+                tool.prefix = value;
+            } else if (field == "base_url") {
+                tool.baseUrl = value;
+            } else {
+                throw std::runtime_error("Parser error: unsupported tool field '" + field + "'.");
+            }
+
+            match(COMMA);
+        }
+
+        if (!hasName) {
+            throw std::runtime_error("Parser error: tool object requires a name field.");
+        }
+
+        return tool;
+    }
+
     std::unique_ptr<Stmt> parseIfStatement() {
         std::unique_ptr<Expr> condition = parseExpression();
         Program thenBranch = parseBlock();
@@ -287,6 +329,11 @@ private:
 
     std::unique_ptr<Stmt> parseReturnStatement() {
         return std::make_unique<ReturnStmt>(parseExpression());
+    }
+
+    std::unique_ptr<Stmt> parseWhileStatement() {
+        std::unique_ptr<Expr> condition = parseExpression();
+        return std::make_unique<WhileStmt>(std::move(condition), parseBlock());
     }
 
     std::unique_ptr<Stmt> parseForStatement() {
@@ -362,7 +409,7 @@ private:
     std::unique_ptr<Expr> parseMultiplication() {
         std::unique_ptr<Expr> expression = parseUnary();
 
-        while (match(STAR) || match(SLASH)) {
+        while (match(STAR) || match(SLASH) || match(PERCENT)) {
             std::string op = previous().value;
             expression = std::make_unique<BinaryExpr>(
                 std::move(expression),
