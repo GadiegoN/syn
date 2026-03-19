@@ -14,6 +14,7 @@ add_executable(syn
     src/lexer.cpp
     src/parser.cpp
     src/interpreter.cpp
+    src/runtime_support.cpp
     src/token.cpp
 )
 
