@@ -135,6 +135,12 @@ std::string applyAgentFsRoot(
     const std::string& path);
 
 Value evaluate(const Expr& expression, Environment& environment);
+Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& environment);
+Value evaluateUnaryExpression(const UnaryExpr& expression, Environment& environment);
+Value evaluateArrayExpression(const ArrayExpr& expression, Environment& environment);
+Value evaluateObjectExpression(const ObjectExpr& expression, Environment& environment);
+Value evaluateMemberExpression(const MemberExpr& expression, Environment& environment);
+Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment);
 Value& resolveAssignmentTarget(Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
 void executeBlock(const Program& statements, Environment& environment);

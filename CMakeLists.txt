@@ -14,6 +14,8 @@ add_executable(syn
     src/lexer.cpp
     src/parser.cpp
     src/interpreter.cpp
+    src/interpreter_values.cpp
+    src/interpreter_expressions.cpp
     src/interpreter_builtins.cpp
     src/interpreter_agent_methods.cpp
     src/runtime_support.cpp

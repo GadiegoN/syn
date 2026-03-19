@@ -1,10 +1,7 @@
 #include "interpreter.hpp"
 
-#include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -12,7 +9,6 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
-#include <thread>
 
 #include "interpreter_internal.hpp"
 #include "lexer.hpp"
@@ -21,49 +17,6 @@
 namespace syn::interpreter_internal {
 
 constexpr const char* kAiModuleName = "ai";
-constexpr const char* kLenFunctionName = "len";
-constexpr const char* kPushFunctionName = "push";
-constexpr const char* kPopFunctionName = "pop";
-constexpr const char* kKeysFunctionName = "keys";
-constexpr const char* kValuesFunctionName = "values";
-constexpr const char* kStrFunctionName = "str";
-constexpr const char* kNumFunctionName = "num";
-constexpr const char* kContainsFunctionName = "contains";
-constexpr const char* kStartsWithFunctionName = "starts_with";
-constexpr const char* kEndsWithFunctionName = "ends_with";
-constexpr const char* kSplitFunctionName = "split";
-constexpr const char* kJoinFunctionName = "join";
-constexpr const char* kReplaceFunctionName = "replace";
-constexpr const char* kTrimFunctionName = "trim";
-constexpr const char* kLowerFunctionName = "lower";
-constexpr const char* kUpperFunctionName = "upper";
-constexpr const char* kReadFileFunctionName = "read_file";
-constexpr const char* kWriteFileFunctionName = "write_file";
-constexpr const char* kAppendFileFunctionName = "append_file";
-constexpr const char* kExistsFunctionName = "exists";
-constexpr const char* kDeleteFileFunctionName = "delete_file";
-constexpr const char* kListDirFunctionName = "list_dir";
-constexpr const char* kMkdirFunctionName = "mkdir";
-constexpr const char* kIsFileFunctionName = "is_file";
-constexpr const char* kIsDirFunctionName = "is_dir";
-constexpr const char* kCopyFileFunctionName = "copy_file";
-constexpr const char* kMoveFileFunctionName = "move_file";
-constexpr const char* kPathJoinFunctionName = "path_join";
-constexpr const char* kFilenameFunctionName = "filename";
-constexpr const char* kParentDirFunctionName = "parent_dir";
-constexpr const char* kEnvFunctionName = "env";
-constexpr const char* kCwdFunctionName = "cwd";
-constexpr const char* kArgsFunctionName = "args";
-constexpr const char* kTimeFunctionName = "time";
-constexpr const char* kSleepFunctionName = "sleep";
-constexpr const char* kRandFunctionName = "rand";
-constexpr const char* kRandIntFunctionName = "rand_int";
-constexpr const char* kInputFunctionName = "input";
-constexpr const char* kHttpGetFunctionName = "http_get";
-constexpr const char* kHttpPostFunctionName = "http_post";
-constexpr const char* kHttpRequestFunctionName = "http_request";
-constexpr const char* kExecFunctionName = "exec";
-constexpr const char* kRunFunctionName = "run";
 
 Environment::Environment(Environment* parentEnvironment)
     : parent(parentEnvironment) {}
@@ -185,52 +138,6 @@ bool runtimeMessageHasLocation(const std::string& message) {
     throwRuntimeError(std::string(error.what()), location);
 }
 
-std::string valueToString(const Value& value) {
-    if (const auto* stringValue = std::get_if<std::string>(&value)) {
-        return *stringValue;
-    }
-
-    if (const auto* numberValue = std::get_if<double>(&value)) {
-        std::ostringstream output;
-        output << std::setprecision(15) << *numberValue;
-        return output.str();
-    }
-
-    if (const auto* arrayValue = std::get_if<ArrayValue>(&value)) {
-        std::string output = "[";
-
-        for (std::size_t index = 0; index < arrayValue->size(); index++) {
-            if (index > 0) {
-                output += ", ";
-            }
-
-            output += valueToString((*arrayValue)[index]);
-        }
-
-        output += "]";
-        return output;
-    }
-
-    if (const auto* objectValue = std::get_if<ObjectValue>(&value)) {
-        std::string output = "{";
-        std::size_t index = 0;
-
-        for (const auto& [key, fieldValue] : *objectValue) {
-            if (index > 0) {
-                output += ", ";
-            }
-
-            output += "\"" + key + "\": " + valueToString(fieldValue);
-            index++;
-        }
-
-        output += "}";
-        return output;
-    }
-
-    throw std::runtime_error("Runtime error: unsupported value.");
-}
-
 HttpResponse requestHttp(
     const std::string& method,
     const std::string& url,
@@ -284,114 +191,6 @@ std::string requestAgent(const Environment::AgentDefinition& agent, const std::s
     return requestOllama(composedPrompt, modelOverride, agent.temperature);
 }
 
-std::string valueTypeName(const Value& value) {
-    if (std::holds_alternative<std::string>(value)) {
-        return "string";
-    }
-
-    if (std::holds_alternative<double>(value)) {
-        return "number";
-    }
-
-    if (std::holds_alternative<ArrayValue>(value)) {
-        return "array";
-    }
-
-    if (std::holds_alternative<ObjectValue>(value)) {
-        return "object";
-    }
-
-    return "unknown";
-}
-
-bool isTruthy(const Value& value) {
-    if (const auto* stringValue = std::get_if<std::string>(&value)) {
-        return !stringValue->empty();
-    }
-
-    if (const auto* numberValue = std::get_if<double>(&value)) {
-        return *numberValue != 0.0;
-    }
-
-    if (const auto* arrayValue = std::get_if<ArrayValue>(&value)) {
-        return !arrayValue->empty();
-    }
-
-    if (const auto* objectValue = std::get_if<ObjectValue>(&value)) {
-        return !objectValue->empty();
-    }
-
-    throw std::runtime_error("Runtime error: unsupported truthy value.");
-}
-
-double asNumber(const Value& value) {
-    if (const auto* numberValue = std::get_if<double>(&value)) {
-        return *numberValue;
-    }
-
-    if (const auto* stringValue = std::get_if<std::string>(&value)) {
-        char* end = nullptr;
-        const double result = std::strtod(stringValue->c_str(), &end);
-
-        if (end != stringValue->c_str() && end != nullptr && *end == '\0') {
-            return result;
-        }
-    }
-
-    throw std::runtime_error(
-        "Runtime error: expected a number, got " + valueTypeName(value) + ".");
-}
-
-bool valuesEqual(const Value& left, const Value& right) {
-    if (left.index() != right.index()) {
-        return false;
-    }
-
-    if (const auto* leftString = std::get_if<std::string>(&left)) {
-        return *leftString == std::get<std::string>(right);
-    }
-
-    if (const auto* leftNumber = std::get_if<double>(&left)) {
-        return *leftNumber == std::get<double>(right);
-    }
-
-    if (const auto* leftArray = std::get_if<ArrayValue>(&left)) {
-        const auto& rightArray = std::get<ArrayValue>(right);
-
-        if (leftArray->size() != rightArray.size()) {
-            return false;
-        }
-
-        for (std::size_t index = 0; index < leftArray->size(); index++) {
-            if (!valuesEqual((*leftArray)[index], rightArray[index])) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    if (const auto* leftObject = std::get_if<ObjectValue>(&left)) {
-        const auto& rightObject = std::get<ObjectValue>(right);
-
-        if (leftObject->size() != rightObject.size()) {
-            return false;
-        }
-
-        for (const auto& [key, value] : *leftObject) {
-            auto found = rightObject.find(key);
-
-            if (found == rightObject.end() || !valuesEqual(value, found->second)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    return false;
-}
-
 bool hasVariableInCurrentScope(const Environment& environment, const std::string& name) {
     return environment.variables.find(name) != environment.variables.end();
 }
@@ -399,14 +198,6 @@ bool hasVariableInCurrentScope(const Environment& environment, const std::string
 Value evaluate(const Expr& expression, Environment& environment);
 Value& resolveAssignmentTarget(Expr& expression, Environment& environment);
 void execute(const Stmt& statement, Environment& environment);
-
-std::string asObjectKey(const Value& value) {
-    if (const auto* stringValue = std::get_if<std::string>(&value)) {
-        return *stringValue;
-    }
-
-    throw std::runtime_error("Runtime error: object index must be a string.");
-}
 
 std::string trimString(const std::string& input) {
     return runtime_support::trimString(input);
@@ -614,111 +405,6 @@ void executeBlock(const Program& statements, Environment& environment) {
     }
 }
 
-Value evaluateBinaryExpression(const BinaryExpr& expression, Environment& environment) {
-    Value left = evaluate(*expression.left, environment);
-    Value right = evaluate(*expression.right, environment);
-
-    if (expression.op == "+") {
-        if (std::holds_alternative<double>(left) && std::holds_alternative<double>(right)) {
-            return std::get<double>(left) + std::get<double>(right);
-        }
-
-        return valueToString(left) + valueToString(right);
-    }
-
-    if (expression.op == "-") {
-        return asNumber(left) - asNumber(right);
-    }
-
-    if (expression.op == "*") {
-        return asNumber(left) * asNumber(right);
-    }
-
-    if (expression.op == "/") {
-        const double divisor = asNumber(right);
-
-        if (divisor == 0.0) {
-            throw std::runtime_error("Runtime error: division by zero.");
-        }
-
-        return asNumber(left) / divisor;
-    }
-
-    if (expression.op == "%") {
-        const double divisor = asNumber(right);
-
-        if (divisor == 0.0) {
-            throw std::runtime_error("Runtime error: modulo by zero.");
-        }
-
-        return std::fmod(asNumber(left), divisor);
-    }
-
-    if (expression.op == "==") {
-        return valuesEqual(left, right) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == "!=") {
-        return valuesEqual(left, right) ? 0.0 : 1.0;
-    }
-
-    if (expression.op == "<") {
-        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
-            return std::get<std::string>(left) < std::get<std::string>(right) ? 1.0 : 0.0;
-        }
-
-        return asNumber(left) < asNumber(right) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == "<=") {
-        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
-            return std::get<std::string>(left) <= std::get<std::string>(right) ? 1.0 : 0.0;
-        }
-
-        return asNumber(left) <= asNumber(right) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == ">") {
-        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
-            return std::get<std::string>(left) > std::get<std::string>(right) ? 1.0 : 0.0;
-        }
-
-        return asNumber(left) > asNumber(right) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == ">=") {
-        if (std::holds_alternative<std::string>(left) && std::holds_alternative<std::string>(right)) {
-            return std::get<std::string>(left) >= std::get<std::string>(right) ? 1.0 : 0.0;
-        }
-
-        return asNumber(left) >= asNumber(right) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == "and") {
-        return (isTruthy(left) && isTruthy(right)) ? 1.0 : 0.0;
-    }
-
-    if (expression.op == "or") {
-        return (isTruthy(left) || isTruthy(right)) ? 1.0 : 0.0;
-    }
-
-    throw std::runtime_error("Runtime error: unsupported operator '" + expression.op + "'.");
-}
-
-Value evaluateUnaryExpression(const UnaryExpr& expression, Environment& environment) {
-    Value operand = evaluate(*expression.operand, environment);
-
-    if (expression.op == "-") {
-        return -asNumber(operand);
-    }
-
-    if (expression.op == "!") {
-        return isTruthy(operand) ? 0.0 : 1.0;
-    }
-
-    throw std::runtime_error("Runtime error: unsupported unary operator '" + expression.op + "'.");
-}
-
 Value evaluateCallExpression(const CallExpr& expression, Environment& environment) {
     if (auto builtinResult = tryEvaluateBuiltinCall(expression, environment); builtinResult.has_value()) {
         return *builtinResult;
@@ -748,79 +434,6 @@ Value evaluateCallExpression(const CallExpr& expression, Environment& environmen
     }
 }
 
-Value evaluateArrayExpression(const ArrayExpr& expression, Environment& environment) {
-    ArrayValue elements;
-
-    for (const auto& element : expression.elements) {
-        elements.push_back(evaluate(*element, environment));
-    }
-
-    return elements;
-}
-
-Value evaluateObjectExpression(const ObjectExpr& expression, Environment& environment) {
-    ObjectValue fields;
-
-    for (const auto& field : expression.fields) {
-        fields[field.key] = evaluate(*field.value, environment);
-    }
-
-    return fields;
-}
-
-Value evaluateMemberExpression(const MemberExpr& expression, Environment& environment) {
-    if (const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(expression.target.get())) {
-        if (environment.hasAgent(identifierExpr->name)) {
-            const Environment::AgentDefinition agent = environment.getAgent(identifierExpr->name);
-
-            if (expression.member == "role") {
-                return agent.role;
-            }
-
-            if (expression.member == "memory") {
-                return agent.memoryEnabled ? 1.0 : 0.0;
-            }
-
-            if (expression.member == "model") {
-                return agent.model;
-            }
-
-            if (expression.member == "temperature") {
-                return agent.temperature;
-            }
-
-            if (expression.member == "goal") {
-                return agent.goal;
-            }
-
-            if (expression.member == "tools") {
-                ArrayValue tools;
-
-                for (const auto& tool : agent.tools) {
-                    tools.push_back(tool.name);
-                }
-
-                return tools;
-            }
-        }
-    }
-
-    Value target = evaluate(*expression.target, environment);
-    const auto* objectValue = std::get_if<ObjectValue>(&target);
-
-    if (objectValue == nullptr) {
-        throw std::runtime_error("Runtime error: member access expects an object or agent.");
-    }
-
-    auto found = objectValue->find(expression.member);
-
-    if (found == objectValue->end()) {
-        throw std::runtime_error("Runtime error: object key '" + expression.member + "' not found.");
-    }
-
-    return found->second;
-}
-
 Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment& environment) {
     const auto* identifierExpr = dynamic_cast<const IdentifierExpr*>(expression.target.get());
 
@@ -836,63 +449,6 @@ Value evaluateMethodCallExpression(const MethodCallExpr& expression, Environment
     }
 
     throwRuntimeError("Runtime error: method calls are only supported for agents.", &expression.location);
-}
-
-Value evaluateIndexExpression(const IndexExpr& expression, Environment& environment) {
-    Value target = evaluate(*expression.target, environment);
-    Value index = evaluate(*expression.index, environment);
-
-    if (const auto* arrayValue = std::get_if<ArrayValue>(&target)) {
-        const int position = static_cast<int>(asNumber(index));
-
-        if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
-            throw std::runtime_error("Runtime error: array index out of range.");
-        }
-
-        return (*arrayValue)[position];
-    }
-
-    if (const auto* objectValue = std::get_if<ObjectValue>(&target)) {
-        const std::string key = asObjectKey(index);
-        auto found = objectValue->find(key);
-
-        if (found == objectValue->end()) {
-            throw std::runtime_error("Runtime error: object key '" + key + "' not found.");
-        }
-
-        return found->second;
-    }
-
-    throw std::runtime_error("Runtime error: index target is not an array or object.");
-}
-
-Value& resolveAssignmentTarget(Expr& expression, Environment& environment) {
-    if (auto* identifierExpr = dynamic_cast<IdentifierExpr*>(&expression)) {
-        return environment.getVariableRef(identifierExpr->name);
-    }
-
-    if (auto* indexExpr = dynamic_cast<IndexExpr*>(&expression)) {
-        Value& target = resolveAssignmentTarget(*indexExpr->target, environment);
-        Value index = evaluate(*indexExpr->index, environment);
-
-        if (auto* arrayValue = std::get_if<ArrayValue>(&target)) {
-            const int position = static_cast<int>(asNumber(index));
-
-            if (position < 0 || position >= static_cast<int>(arrayValue->size())) {
-                throw std::runtime_error("Runtime error: array index out of range.");
-            }
-
-            return (*arrayValue)[position];
-        }
-
-        if (auto* objectValue = std::get_if<ObjectValue>(&target)) {
-            return (*objectValue)[asObjectKey(index)];
-        }
-
-        throw std::runtime_error("Runtime error: index target is not an array or object.");
-    }
-
-    throw std::runtime_error("Runtime error: invalid assignment target.");
 }
 
 Value evaluate(const Expr& expression, Environment& environment) {
